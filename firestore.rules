@@ -125,8 +125,21 @@ service cloud.firestore {
           )
         );
 
-      // Hanya admin yang boleh mengubah (misal ganti H/I/S/A) atau menghapus absensi
-      allow update, delete: if isAdmin();
+      // Update absensi oleh Admin:
+      // - Jika data sudah diisi/diverifikasi sendiri oleh anggota (recordedBy == uid),
+      //   Admin TIDAK boleh mengubah pilihannya — KECUALI menolak selfie Hadir ('H') menjadi Alpa ('A')
+      //   melalui verifikasi Cek Selfie.
+      // - Jika dicatat manual oleh Admin (recordedBy != uid), Admin boleh mengoreksinya.
+      allow update: if isAdmin() && (
+        resource.data.recordedBy != resource.data.uid
+        || (
+          resource.data.status == 'H'
+          && request.resource.data.status == 'A'
+        )
+      );
+
+      // Hapus absensi hanya oleh Admin (misal saat menghapus pertemuan)
+      allow delete: if isAdmin();
     }
   }
 }

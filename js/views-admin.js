@@ -186,6 +186,7 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
 
     const listHtml = filteredRows
       .map(({ member, rec, effectiveStatus }) => {
+        const isUserVerified = Boolean(rec && rec.recordedBy === member.uid);
         const selectClass =
           effectiveStatus === "H"
             ? "status-select-H"
@@ -197,16 +198,57 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
             ? "status-select-A"
             : "status-select-NONE";
 
-        const noteHtml =
-          (effectiveStatus === "I" || effectiveStatus === "S") && rec?.keterangan
-            ? `<button type="button" class="member-note-btn" data-edit-note="${member.uid}">
-                 ${effectiveStatus === "I" ? "Izin" : "Sakit"}: ${escapeHtml(rec.keterangan)}
-               </button>`
-            : effectiveStatus === "I" || effectiveStatus === "S"
-            ? `<button type="button" class="member-note-btn note-empty" data-edit-note="${member.uid}">
-                 + Tambah keterangan ${effectiveStatus === "I" ? "izin" : "sakit"}
-               </button>`
-            : "";
+        const statusTextMap = {
+          H: "[H] Hadir",
+          I: "[I] Izin",
+          S: "[S] Sakit",
+          A: "[A] Alpa"
+        };
+
+        let noteHtml = "";
+        if (effectiveStatus === "I" || effectiveStatus === "S") {
+          const prefix = effectiveStatus === "I" ? "Izin" : "Sakit";
+          if (isUserVerified) {
+            noteHtml = rec?.keterangan
+              ? `<div class="member-note-static">${prefix}: ${escapeHtml(rec.keterangan)}</div>`
+              : "";
+          } else {
+            noteHtml = rec?.keterangan
+              ? `<button type="button" class="member-note-btn" data-edit-note="${member.uid}">
+                   ${prefix}: ${escapeHtml(rec.keterangan)}
+                 </button>`
+              : `<button type="button" class="member-note-btn note-empty" data-edit-note="${member.uid}">
+                   + Tambah keterangan ${prefix.toLowerCase()}
+                 </button>`;
+          }
+        }
+
+        const rightControlHtml = isUserVerified
+          ? `<span
+               class="status-locked ${selectClass}"
+               title="Diisi & terverifikasi langsung oleh anggota${effectiveStatus === "H" ? " (hanya bisa ditolak lewat menu Cek Selfie)" : ""}"
+             >
+               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="13" height="13" aria-hidden="true">
+                 <rect x="5" y="11" width="14" height="10" rx="2"/>
+                 <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+               </svg>
+               <span>${statusTextMap[effectiveStatus] || effectiveStatus}</span>
+             </span>`
+          : `<select
+               class="status-select ${selectClass}"
+               data-status-uid="${member.uid}"
+               aria-label="Status kehadiran ${escapeHtml(member.nama)}"
+             >
+               ${
+                 effectiveStatus === "NONE"
+                   ? `<option value="NONE" selected>Belum</option>`
+                   : ""
+               }
+               <option value="H" ${effectiveStatus === "H" ? "selected" : ""}>[H] Hadir</option>
+               <option value="I" ${effectiveStatus === "I" ? "selected" : ""}>[I] Izin</option>
+               <option value="S" ${effectiveStatus === "S" ? "selected" : ""}>[S] Sakit</option>
+               <option value="A" ${effectiveStatus === "A" ? "selected" : ""}>[A] Alpa</option>
+             </select>`;
 
         return `
           <div class="member-row">
@@ -233,21 +275,7 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
               </div>
             </div>
 
-            <select
-              class="status-select ${selectClass}"
-              data-status-uid="${member.uid}"
-              aria-label="Status kehadiran ${escapeHtml(member.nama)}"
-            >
-              ${
-                effectiveStatus === "NONE"
-                  ? `<option value="NONE" selected>Belum</option>`
-                  : ""
-              }
-              <option value="H" ${effectiveStatus === "H" ? "selected" : ""}>[H] Hadir</option>
-              <option value="I" ${effectiveStatus === "I" ? "selected" : ""}>[I] Izin</option>
-              <option value="S" ${effectiveStatus === "S" ? "selected" : ""}>[S] Sakit</option>
-              <option value="A" ${effectiveStatus === "A" ? "selected" : ""}>[A] Alpa</option>
-            </select>
+            ${rightControlHtml}
           </div>
         `;
       })

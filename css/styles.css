@@ -3110,3 +3110,34 @@ body {
   border-radius: 16px;
   border: 1px solid var(--border);
 }
+
+
+/* Status terkunci (sudah diisi/terverifikasi langsung oleh anggota) */
+.status-locked {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  min-width: 108px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border-width: 1px;
+  border-style: solid;
+  font-size: 0.8rem;
+  font-weight: 600;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.member-note-static {
+  margin-top: 5px;
+  display: inline-block;
+  background: var(--amber-50);
+  border: 1px solid var(--amber-200);
+  color: var(--amber-700);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 7px;
+}
