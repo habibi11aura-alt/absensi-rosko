@@ -97,6 +97,35 @@ export async function adminUpdateUser(uid, { nama, sekolah, role, aktif }) {
   await updateDoc(doc(db, "users", uid), payload);
 }
 
+/**
+ * Menambahkan anggota secara manual oleh Admin (untuk anggota yang belum sempat
+ * login sendiri agar namanya langsung masuk daftar pertemuan, rekap & Excel).
+ */
+export async function adminCreateManualMember({ nama, sekolah, email = "" }) {
+  const cleanNama = String(nama || "").trim();
+  const cleanSekolah = String(sekolah || "").trim();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+
+  if (cleanNama.length < 2) throw new Error("Nama lengkap minimal 2 huruf.");
+  if (cleanSekolah.length < 2) throw new Error("Asal sekolah minimal 2 huruf.");
+
+  const ref = await addDoc(collection(db, "users"), {
+    nama: cleanNama,
+    sekolah: cleanSekolah,
+    email: cleanEmail || "(belum login)",
+    role: "anggota",
+    aktif: true,
+    isManual: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+  return ref.id;
+}
+
+export async function adminDeleteUserDoc(uid) {
+  await deleteDoc(doc(db, "users", uid));
+}
+
 // =====================================================================
 // MEETINGS (PERTEMUAN)
 // =====================================================================
