@@ -819,6 +819,8 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
               <option value="60" selected>60 detik (Standar)</option>
               <option value="120">2 menit</option>
               <option value="300">5 menit</option>
+              <option value="900">15 menit (Share WA)</option>
+              <option value="1800">30 menit (Share WA)</option>
             </select>
           </div>
         </div>
@@ -841,17 +843,20 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
           </div>
         </div>
 
-        <div class="qr-btn-row">
-          <button type="button" id="btn-copy-qr-link" class="btn btn-primary" style="flex:1;">
-            Salin Link Absen
+        <div class="qr-btn-row" style="flex-wrap: wrap;">
+          <button type="button" id="btn-share-qr-wa" class="btn btn-primary" style="flex: 1 1 100%;">
+            Bagikan Gambar QR ke WA
           </button>
-          <button type="button" id="btn-refresh-qr" class="btn btn-secondary">
+          <button type="button" id="btn-copy-qr-link" class="btn btn-secondary" style="flex: 1;">
+            Salin Link
+          </button>
+          <button type="button" id="btn-refresh-qr" class="btn btn-secondary" style="flex: 1;">
             Ganti QR
           </button>
         </div>
 
         <p class="qr-hint">
-          Tampilkan QR ini di proyektor atau layar Admin di lokasi acara (bukan di HP anggota) agar hanya yang benar-benar hadir yang bisa scan.
+          Bisa ditampilkan di layar/proyektor atau dibagikan gambarnya ke WA. Anggota dapat scan langsung lewat kamera maupun pilih gambar dari galeri.
         </p>
       </div>
     </div>
@@ -894,8 +899,83 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
   function updateTimerUi() {
     const secEl = document.getElementById("qr-seconds-text");
     const barEl = document.getElementById("qr-timer-bar");
-    if (secEl) secEl.textContent = String(secondsLeft);
+    if (secEl) {
+      if (secondsLeft >= 60) {
+        const mins = Math.floor(secondsLeft / 60);
+        const rem = secondsLeft % 60;
+        secEl.textContent = `${mins}m ${String(rem).padStart(2, "0")}d`;
+      } else {
+        secEl.textContent = `${secondsLeft}`;
+      }
+    }
     if (barEl) barEl.style.width = `${Math.max(0, (secondsLeft / qrIntervalSeconds) * 100)}%`;
+  }
+
+  /**
+   * Membuat file gambar PNG QR Code yang rapi (ada bingkai putih + judul pertemuan)
+   * supaya mudah dibagikan ke WhatsApp dan mudah terbaca saat di-scan dari galeri.
+   */
+  async function buildQrPngBlob() {
+    const qrBox = document.getElementById("qr-code-box");
+    const qrCanvas = qrBox?.querySelector("canvas");
+    const qrImg = qrBox?.querySelector("img");
+    const source = qrCanvas || qrImg;
+    if (!source) throw new Error("Gambar QR belum siap.");
+
+    const width = 440;
+    const height = 520;
+    const outCanvas = document.createElement("canvas");
+    outCanvas.width = width;
+    outCanvas.height = height;
+    const ctx = outCanvas.getContext("2d");
+
+    // Latar belakang putih bersih
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+
+    // Garis aksen hijau atas
+    ctx.fillStyle = "#0f6b47";
+    ctx.fillRect(0, 0, width, 10);
+
+    // Judul & keterangan pertemuan
+    ctx.fillStyle = "#0f6b47";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("ABSENSI ROSKO — PC. KOTA SEMARANG", width / 2, 46);
+
+    ctx.fillStyle = "#141816";
+    ctx.font = "bold 20px sans-serif";
+    const titleText =
+      currentMeeting.judul.length > 30
+        ? currentMeeting.judul.slice(0, 29) + "…"
+        : currentMeeting.judul;
+    ctx.fillText(titleText, width / 2, 76);
+
+    ctx.fillStyle = "#4b5550";
+    ctx.font = "14px sans-serif";
+    ctx.fillText(
+      `${formatTanggalPendek(currentMeeting.tanggal)} • ${currentMeeting.waktu || "08.00 WIB"}`,
+      width / 2,
+      100
+    );
+
+    // Gambar QR besar di tengah dengan ruang putih (quiet zone) agar 100% terbaca
+    const qrSize = 310;
+    const qrX = (width - qrSize) / 2;
+    const qrY = 122;
+    ctx.drawImage(source, qrX, qrY, qrSize, qrSize);
+
+    // Petunjuk singkat di bawah
+    ctx.fillStyle = "#6e7873";
+    ctx.font = "13px sans-serif";
+    ctx.fillText("Scan lewat kamera atau pilih dari galeri di Web Absensi ROSKO", width / 2, 470);
+
+    return new Promise((resolve, reject) => {
+      outCanvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("Gagal membuat file gambar QR."));
+      }, "image/png");
+    });
   }
 
   await rotateQrNow();
@@ -927,6 +1007,62 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
     await rotateQrNow();
   });
 
+  document.getElementById("btn-share-qr-wa")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-share-qr-wa");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Menyiapkan gambar QR...";
+    }
+    try {
+      const blob = await buildQrPngBlob();
+      const safeSlug = (currentMeeting.judul || "pertemuan")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, "");
+      const fileName = `QR_ROSKO_${safeSlug || "absensi"}.png`;
+      const file = new File([blob], fileName, { type: "image/png" });
+      const durasiLabel =
+        qrIntervalSeconds >= 60 ? `${qrIntervalSeconds / 60} menit` : `${qrIntervalSeconds} detik`;
+      const caption =
+        `QR Presensi ROSKO — ${currentMeeting.judul}\n` +
+        `${formatTanggalPendek(currentMeeting.tanggal)} • ${currentMeeting.waktu || "08.00 WIB"}\n` +
+        `Simpan gambar ini lalu buka ${getBaseAppUrl()} → pilih "Scan QR dari Galeri" (berlaku ±${durasiLabel}).`;
+
+      // 1. Di HP (Android/iOS): langsung buka menu Share dengan file gambar QR (pilih WhatsApp)
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `QR Absensi ROSKO — ${currentMeeting.judul}`,
+          text: caption
+        });
+        showToast("Gambar QR siap dibagikan ke WhatsApp!", "success");
+        return;
+      }
+
+      // 2. Di Laptop / browser yang belum mendukung share file: unduh gambar PNG + buka WhatsApp Web
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      window.open(`https://wa.me/?text=${encodeURIComponent(caption)}`, "_blank", "noopener");
+      showToast("Gambar QR diunduh & WhatsApp dibuka. Tinggal lampirkan file QR-nya!", "success");
+    } catch (err) {
+      if (err?.name !== "AbortError") {
+        showToast(err?.message || "Gagal membagikan gambar QR.", "error");
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Bagikan Gambar QR ke WA";
+      }
+    }
+  });
+
   document.getElementById("btn-refresh-qr")?.addEventListener("click", () => {
     rotateQrNow();
     showToast("QR Code diperbarui.", "success");
@@ -936,7 +1072,9 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
     if (!currentUrl) return;
     try {
       await navigator.clipboard.writeText(currentUrl);
-      showToast("Link absen disalin! (Berlaku ~60-90 detik)", "success");
+      const durasiLabel =
+        qrIntervalSeconds >= 60 ? `${qrIntervalSeconds / 60} menit` : `${qrIntervalSeconds} detik`;
+      showToast(`Link absen disalin! (Berlaku ±${durasiLabel})`, "success");
     } catch {
       window.prompt("Salin link absen berikut:", currentUrl);
     }

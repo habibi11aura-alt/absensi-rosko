@@ -483,8 +483,20 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
                 <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
                 <rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h7"/>
               </svg>
-              <span>Scan QR untuk Hadir</span>
+              <span>Scan QR (Kamera)</span>
             </button>
+
+            <input id="qr-gallery-input" type="file" accept="image/*" class="hidden" />
+            <div id="qr-file-scanner" class="hidden"></div>
+            <button type="button" id="btn-scan-qr-gallery" class="btn btn-secondary btn-block" style="margin-top: 10px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="19" height="19">
+                <rect x="3" y="3" width="18" height="18" rx="2.5"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="m21 15-5-5L5 21"/>
+              </svg>
+              <span>Scan QR dari Galeri / Gambar</span>
+            </button>
+
             ${openMeeting
           ? `<button type="button" id="btn-self-excuse" class="btn btn-secondary btn-block" style="margin-top: 10px;">
                     Berhalangan? Ajukan Izin / Sakit
@@ -702,9 +714,21 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
         }
       });
     } else if (!existingRecord) {
-      // Bind tombol Scan QR
+      // Bind tombol Scan QR (Kamera)
       document.getElementById("btn-start-qr")?.addEventListener("click", () => {
         startQrScanner();
+      });
+
+      // Bind tombol Scan QR dari Galeri / Gambar (seperti Google Lens)
+      const galleryInput = document.getElementById("qr-gallery-input");
+      document.getElementById("btn-scan-qr-gallery")?.addEventListener("click", () => {
+        galleryInput?.click();
+      });
+      galleryInput?.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+        await scanQrFromGalleryFile(file);
       });
 
       // Bind tombol Ajukan Izin / Sakit oleh Anggota sendiri
@@ -770,6 +794,82 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
     }
   }
 
+  async function handleDecodedQrText(decodedText) {
+    const parsed = parseQrPayload(decodedText);
+    if (!parsed) {
+      showToast("QR bukan kode presensi ROSKO.", "error");
+      return false;
+    }
+
+    await stopCamerasOnly();
+    const found =
+      meetings.find((m) => m.id === parsed.meetingId) ||
+      (await getMeetingById(parsed.meetingId));
+
+    if (!found) {
+      qrErrorMsg = "Pertemuan tidak ditemukan.";
+      await renderState();
+      return true;
+    }
+
+    scannedMeeting = found;
+    scannedToken = parsed.token;
+    qrErrorMsg = found.status !== "open" ? "Pertemuan ini sudah ditutup." : "";
+    existingRecord = await getMyMeetingAttendance(found.id, profile.uid);
+    showToast("QR berhasil dipindai!", "success");
+    await renderState();
+    return true;
+  }
+
+  async function ensureQrLibraryLoaded() {
+    if (typeof window.Html5Qrcode !== "undefined") return true;
+    try {
+      await loadExternalScript("https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js");
+      return typeof window.Html5Qrcode !== "undefined";
+    } catch {
+      return false;
+    }
+  }
+
+  async function scanQrFromGalleryFile(file) {
+    const btn = document.getElementById("btn-scan-qr-gallery");
+    const originalHtml = btn?.innerHTML;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Membaca QR dari gambar...";
+    }
+
+    try {
+      const ok = await ensureQrLibraryLoaded();
+      if (!ok) {
+        showToast("Library QR Scanner gagal dimuat. Periksa koneksi internet.", "error");
+        return;
+      }
+
+      const fileScanner = new window.Html5Qrcode("qr-file-scanner");
+      try {
+        const decodedText = await fileScanner.scanFile(file, false);
+        await handleDecodedQrText(decodedText);
+      } finally {
+        try {
+          fileScanner.clear();
+        } catch {
+          // Abaikan error saat membersihkan instance sementara
+        }
+      }
+    } catch {
+      showToast(
+        "QR tidak terbaca di gambar tersebut. Pastikan gambar QR jelas dan tidak terpotong.",
+        "error"
+      );
+    } finally {
+      if (btn && originalHtml) {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    }
+  }
+
   async function startQrScanner() {
     const readerBox = document.getElementById("qr-reader-container");
     const startBox = document.getElementById("qr-start-box");
@@ -780,20 +880,14 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
         startBtn.disabled = true;
         startBtn.innerHTML = `<span>Menyiapkan kamera scanner...</span>`;
       }
-      try {
-        await loadExternalScript("https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js");
-      } catch {
+      const ok = await ensureQrLibraryLoaded();
+      if (startBtn) {
+        startBtn.disabled = false;
+        startBtn.innerHTML = `<span>Scan QR (Kamera)</span>`;
+      }
+      if (!ok) {
         showToast("Library QR Scanner gagal dimuat. Periksa koneksi internet.", "error");
-        if (startBtn) {
-          startBtn.disabled = false;
-          startBtn.innerHTML = `<span>Scan QR untuk Hadir</span>`;
-        }
         return;
-      } finally {
-        if (startBtn) {
-          startBtn.disabled = false;
-          startBtn.innerHTML = `<span>Scan QR untuk Hadir</span>`;
-        }
       }
     }
 
@@ -806,29 +900,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
         async (decodedText) => {
-          const parsed = parseQrPayload(decodedText);
-          if (!parsed) {
-            showToast("QR bukan kode presensi ROSKO.", "error");
-            return;
-          }
-
-          await stopCamerasOnly();
-          const found =
-            meetings.find((m) => m.id === parsed.meetingId) ||
-            (await getMeetingById(parsed.meetingId));
-
-          if (!found) {
-            qrErrorMsg = "Pertemuan tidak ditemukan.";
-            await renderState();
-            return;
-          }
-
-          scannedMeeting = found;
-          scannedToken = parsed.token;
-          qrErrorMsg = found.status !== "open" ? "Pertemuan ini sudah ditutup." : "";
-          existingRecord = await getMyMeetingAttendance(found.id, profile.uid);
-          showToast("QR berhasil dipindai!", "success");
-          await renderState();
+          await handleDecodedQrText(decodedText);
         },
         () => { }
       );
@@ -837,7 +909,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
       readerBox?.classList.add("hidden");
       startBox?.classList.remove("hidden");
       showToast(
-        "Kamera belakang tidak bisa dibuka. Pastikan izin kamera diizinkan di browser.",
+        "Kamera belakang tidak bisa dibuka. Kamu tetap bisa pakai tombol 'Scan QR dari Galeri / Gambar'.",
         "error"
       );
     }
