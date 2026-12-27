@@ -431,7 +431,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
       actionAreaHtml = `
         <section class="verify-section">
           <h2 class="verify-title">Verifikasi Kehadiran</h2>
-          <p class="verify-sub">Posisikan wajah di dalam bingkai, lalu tekan tombol hijau di bawah</p>
+          <p class="verify-sub">Posisikan wajah &amp; latar lokasi acara di dalam bingkai, lalu tekan Hadir</p>
 
           <div class="selfie-frame-wrap">
             <div class="selfie-box">
@@ -459,9 +459,14 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
             <span>Ambil foto &amp; Hadir</span>
           </button>
 
-          <button type="button" id="btn-rescan-qr" class="btn btn-ghost btn-sm btn-block" style="margin-top: 8px;">
-            Scan Ulang QR
-          </button>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button type="button" id="btn-rescan-qr" class="btn btn-ghost btn-sm" style="flex:1;">
+              Scan Ulang QR
+            </button>
+            <button type="button" id="btn-self-excuse" class="btn btn-secondary btn-sm" style="flex:1;">
+              Ajukan Izin / Sakit
+            </button>
+          </div>
         </section>
       `;
     } else {
@@ -526,8 +531,117 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
       openImageModal(e.currentTarget.src, `Selfie — ${profile.nama}`);
     });
 
+    // Helper buka modal Ajukan Izin / Sakit (bisa dipakai dari layar utama maupun setelah scan QR)
+    const bindExcuseButton = (targetMeeting) => {
+      document.getElementById("btn-self-excuse")?.addEventListener("click", () => {
+        if (!targetMeeting) return;
+        openModal({
+          title: `Ajukan Izin / Sakit — ${targetMeeting.judul}`,
+          bodyHtml: `
+            <form id="form-self-excuse" novalidate>
+              <div class="form-group">
+                <label for="excuse-status">Pilih Status</label>
+                <div class="input-wrap">
+                  <select id="excuse-status" class="status-select status-select-I" style="width:100%; height:46px;">
+                    <option value="I">[I] Izin</option>
+                    <option value="S">[S] Sakit</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="excuse-note" id="excuse-note-label">Izin ke mana / apa alasannya?</label>
+                <div class="input-wrap">
+                  <input
+                    id="excuse-note"
+                    type="text"
+                    placeholder="Contoh: Acara keluarga, Lomba sekolah, dll."
+                    required
+                  />
+                </div>
+              </div>
+              <div id="excuse-alert" class="alert alert-error hidden" role="alert"></div>
+              <button type="submit" id="btn-excuse-submit" class="btn btn-primary btn-block">
+                Kirim Keterangan
+              </button>
+            </form>
+          `
+        });
+
+        const selStatus = document.getElementById("excuse-status");
+        const noteLabel = document.getElementById("excuse-note-label");
+        const noteInput = document.getElementById("excuse-note");
+        selStatus?.addEventListener("change", () => {
+          const isSakit = selStatus.value === "S";
+          selStatus.className = `status-select ${isSakit ? "status-select-S" : "status-select-I"}`;
+          if (noteLabel) {
+            noteLabel.textContent = isSakit ? "Sakit apa?" : "Izin ke mana / apa alasannya?";
+          }
+          if (noteInput) {
+            noteInput.placeholder = isSakit
+              ? "Contoh: Demam, Flu, Pusing, dll."
+              : "Contoh: Acara keluarga, Lomba sekolah, dll.";
+          }
+        });
+
+        document.getElementById("form-self-excuse")?.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const status = selStatus.value;
+          const keterangan = noteInput.value.trim();
+          const btnSubmit = document.getElementById("btn-excuse-submit");
+          const alertBox = document.getElementById("excuse-alert");
+          alertBox?.classList.add("hidden");
+
+          if (keterangan.length < 3) {
+            if (alertBox) {
+              alertBox.textContent = "Isi keterangan minimal 3 huruf ya.";
+              alertBox.classList.remove("hidden");
+            }
+            return;
+          }
+
+          btnSubmit.disabled = true;
+          btnSubmit.textContent = "Mengirim...";
+          try {
+            await submitSelfExcuse({
+              meeting: targetMeeting,
+              profile,
+              status,
+              keterangan
+            });
+            await stopCamerasOnly();
+            onClearPendingQr?.();
+            closeModal();
+            scannedMeeting = targetMeeting;
+            existingRecord = {
+              meetingId: targetMeeting.id,
+              status,
+              keterangan,
+              selfieData: "",
+              createdAt: new Date()
+            };
+            myRecords = await listMyAttendance(profile.uid);
+            Object.assign(summary, computeMonthlySummary(meetings, myRecords));
+            showToast(
+              `Keterangan ${status === "I" ? "Izin" : "Sakit"} berhasil dikirim!`,
+              "success"
+            );
+            await renderState();
+          } catch (err) {
+            const msg = translateAuthError(err);
+            if (alertBox) {
+              alertBox.textContent = msg;
+              alertBox.classList.remove("hidden");
+            }
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = "Kirim Keterangan";
+          }
+        });
+      });
+    };
+
     // Jika QR sudah dipindai -> nyalakan kamera depan selfie otomatis!
     if (isQrReady) {
+      bindExcuseButton(scannedMeeting);
       await startSelfieCamera();
 
       document.getElementById("btn-retry-camera")?.addEventListener("click", () => {
@@ -600,108 +714,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
       });
 
       // Bind tombol Ajukan Izin / Sakit oleh Anggota sendiri
-      document.getElementById("btn-self-excuse")?.addEventListener("click", () => {
-        if (!openMeeting) return;
-        openModal({
-          title: `Ajukan Izin / Sakit — ${openMeeting.judul}`,
-          bodyHtml: `
-            <form id="form-self-excuse" novalidate>
-              <div class="form-group">
-                <label for="excuse-status">Pilih Status</label>
-                <div class="input-wrap">
-                  <select id="excuse-status" class="status-select status-select-I" style="width:100%; height:46px;">
-                    <option value="I">[I] Izin</option>
-                    <option value="S">[S] Sakit</option>
-                  </select>
-                </div>
-              </div>
-              <div class="form-group">
-                <label for="excuse-note" id="excuse-note-label">Izin ke mana / apa alasannya?</label>
-                <div class="input-wrap">
-                  <input
-                    id="excuse-note"
-                    type="text"
-                    placeholder="Contoh: Acara keluarga, Lomba sekolah, dll."
-                    required
-                  />
-                </div>
-              </div>
-              <div id="excuse-alert" class="alert alert-error hidden" role="alert"></div>
-              <button type="submit" id="btn-excuse-submit" class="btn btn-primary btn-block">
-                Kirim Keterangan
-              </button>
-            </form>
-          `
-        });
-
-        const selStatus = document.getElementById("excuse-status");
-        const noteLabel = document.getElementById("excuse-note-label");
-        const noteInput = document.getElementById("excuse-note");
-        selStatus?.addEventListener("change", () => {
-          const isSakit = selStatus.value === "S";
-          selStatus.className = `status-select ${isSakit ? "status-select-S" : "status-select-I"}`;
-          if (noteLabel) {
-            noteLabel.textContent = isSakit ? "Sakit apa?" : "Izin ke mana / apa alasannya?";
-          }
-          if (noteInput) {
-            noteInput.placeholder = isSakit
-              ? "Contoh: Demam, Flu, Pusing, dll."
-              : "Contoh: Acara keluarga, Lomba sekolah, dll.";
-          }
-        });
-
-        document.getElementById("form-self-excuse")?.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          const status = selStatus.value;
-          const keterangan = noteInput.value.trim();
-          const btnSubmit = document.getElementById("btn-excuse-submit");
-          const alertBox = document.getElementById("excuse-alert");
-          alertBox?.classList.add("hidden");
-
-          if (keterangan.length < 3) {
-            if (alertBox) {
-              alertBox.textContent = "Isi keterangan minimal 3 huruf ya.";
-              alertBox.classList.remove("hidden");
-            }
-            return;
-          }
-
-          btnSubmit.disabled = true;
-          btnSubmit.textContent = "Mengirim...";
-          try {
-            await submitSelfExcuse({
-              meeting: openMeeting,
-              profile,
-              status,
-              keterangan
-            });
-            closeModal();
-            scannedMeeting = openMeeting;
-            existingRecord = {
-              meetingId: openMeeting.id,
-              status,
-              keterangan,
-              selfieData: "",
-              createdAt: new Date()
-            };
-            myRecords = await listMyAttendance(profile.uid);
-            Object.assign(summary, computeMonthlySummary(meetings, myRecords));
-            showToast(
-              `Keterangan ${status === "I" ? "Izin" : "Sakit"} berhasil dikirim!`,
-              "success"
-            );
-            await renderState();
-          } catch (err) {
-            const msg = translateAuthError(err);
-            if (alertBox) {
-              alertBox.textContent = msg;
-              alertBox.classList.remove("hidden");
-            }
-            btnSubmit.disabled = false;
-            btnSubmit.textContent = "Kirim Keterangan";
-          }
-        });
-      });
+      bindExcuseButton(openMeeting);
 
       document.getElementById("btn-admin-self-absen")?.addEventListener("click", async () => {
         if (!openMeeting) return;

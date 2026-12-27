@@ -275,6 +275,7 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
             </span>
             <div class="meeting-action-btns">
               <button type="button" id="btn-new-meeting" class="btn btn-secondary btn-xs">+ Baru</button>
+              <button type="button" id="btn-verify-selfies" class="btn btn-secondary btn-xs">Cek Selfie (${countH})</button>
               ${
                 !isClosed
                   ? `<button type="button" id="btn-open-qr-quick" class="btn btn-primary btn-xs">QR Code</button>
@@ -363,6 +364,80 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
         meetings = await listAllMeetings();
         await loadMeetingAttendance();
         await renderBody();
+      });
+    });
+
+    // Event: Galeri Cek Selfie Cepat (untuk mendeteksi foto curang / bukan di lokasi)
+    document.getElementById("btn-verify-selfies")?.addEventListener("click", () => {
+      const hadirRows = memberRows.filter((r) => r.effectiveStatus === "H");
+      if (hadirRows.length === 0) {
+        showToast("Belum ada anggota berstatus Hadir pada pertemuan ini.", "info");
+        return;
+      }
+
+      const cardsHtml = hadirRows
+        .map(({ member, rec }) => {
+          const thumb = rec?.selfieData
+            ? `<img src="${rec.selfieData}" alt="Selfie ${escapeHtml(member.nama)}" class="selfie-gallery-img" />`
+            : `<div class="selfie-gallery-empty">Tanpa foto (dicatat manual)</div>`;
+
+          return `
+            <div class="selfie-gallery-card" data-gallery-card="${member.uid}">
+              ${thumb}
+              <div class="selfie-gallery-meta">
+                <div class="selfie-gallery-name">${escapeHtml(member.nama)}</div>
+                <div class="selfie-gallery-school">${escapeHtml(member.sekolah || "-")}</div>
+                <button type="button" class="btn btn-outline-danger btn-xs btn-block" style="margin-top:8px;" data-reject-uid="${member.uid}">
+                  Tolak → Alpa
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      openModal({
+        title: `Verifikasi Selfie Hadir (${hadirRows.length})`,
+        bodyHtml: `
+          <p class="card-desc" style="margin-bottom: 12px;">
+            Periksa cepat wajah &amp; latar belakang lokasi. Jika foto gelap, bukan orangnya, atau tidak di lokasi acara, klik <strong>Tolak → Alpa</strong>.
+          </p>
+          <div class="selfie-gallery-grid">${cardsHtml}</div>
+        `
+      });
+
+      document.querySelectorAll("[data-reject-uid]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const uid = btn.dataset.rejectUid;
+          const member = activeUsers.find((u) => u.uid === uid);
+          if (!member) return;
+          if (
+            !window.confirm(
+              `Ubah status ${member.nama} dari Hadir menjadi Alpa (A) karena foto selfie tidak valid?`
+            )
+          ) {
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = "Mengubah...";
+          try {
+            await adminSetAttendance({
+              meeting,
+              member,
+              status: "A",
+              keterangan: "",
+              adminUid: profile.uid
+            });
+            document.querySelector(`[data-gallery-card="${uid}"]`)?.remove();
+            showToast(`${member.nama} diubah menjadi Alpa (A).`, "success");
+            await loadMeetingAttendance();
+            await renderBody();
+          } catch (err) {
+            showToast(translateAuthError(err), "error");
+            btn.disabled = false;
+            btn.textContent = "Tolak → Alpa";
+          }
+        });
       });
     });
 
@@ -714,21 +789,33 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
   selectedMeetingId = currentMeeting.id;
 
   let currentUrl = "";
-  let secondsLeft = 60;
+  let qrIntervalSeconds = 60;
+  let secondsLeft = qrIntervalSeconds;
 
   container.innerHTML = `
     <div class="admin-wrap">
       <div class="card qr-display-card">
-        <div class="qr-top-select">
-          <label for="qr-meeting-select">Pertemuan Aktif</label>
-          <select id="qr-meeting-select" class="meeting-title-select">
-            ${openMeetings
-              .map(
-                (m) =>
-                  `<option value="${m.id}" ${m.id === currentMeeting.id ? "selected" : ""}>${escapeHtml(m.judul)} — ${escapeHtml(formatTanggalPendek(m.tanggal))}</option>`
-              )
-              .join("")}
-          </select>
+        <div class="qr-top-controls">
+          <div class="qr-top-select">
+            <label for="qr-meeting-select">Pertemuan Aktif</label>
+            <select id="qr-meeting-select" class="meeting-title-select">
+              ${openMeetings
+                .map(
+                  (m) =>
+                    `<option value="${m.id}" ${m.id === currentMeeting.id ? "selected" : ""}>${escapeHtml(m.judul)} — ${escapeHtml(formatTanggalPendek(m.tanggal))}</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+          <div class="qr-duration-wrap">
+            <label for="qr-duration-select">Ganti QR Tiap</label>
+            <select id="qr-duration-select" class="month-input" style="height: 36px; font-size: 0.82rem;">
+              <option value="30">30 detik (Ketat)</option>
+              <option value="60" selected>60 detik (Standar)</option>
+              <option value="120">2 menit</option>
+              <option value="300">5 menit</option>
+            </select>
+          </div>
         </div>
 
         <h2 class="qr-meeting-heading" id="qr-meeting-title">${escapeHtml(currentMeeting.judul)}</h2>
@@ -759,7 +846,7 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
         </div>
 
         <p class="qr-hint">
-          Anggota bisa scan QR lewat kamera HP atau lewat menu Presensi di web. Setiap 60 detik QR otomatis diperbarui agar tidak bisa disalahgunakan.
+          Tampilkan QR ini di proyektor atau layar Admin di lokasi acara (bukan di HP anggota) agar hanya yang benar-benar hadir yang bisa scan.
         </p>
       </div>
     </div>
@@ -775,7 +862,8 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
         await loadExternalScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js");
       }
 
-      const { token } = await createMeetingToken(currentMeeting.id, 95);
+      // Masa berlaku server = durasi tampilan + 35 detik toleransi untuk menyelesaikan foto selfie
+      const { token } = await createMeetingToken(currentMeeting.id, qrIntervalSeconds + 35);
       currentUrl = `${getBaseAppUrl()}?m=${encodeURIComponent(currentMeeting.id)}&t=${encodeURIComponent(token)}`;
 
       qrBox.innerHTML = "";
@@ -791,7 +879,7 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
       } else {
         qrBox.innerHTML = `<div class="alert alert-error">Library QR Code gagal dimuat.</div>`;
       }
-      secondsLeft = 60;
+      secondsLeft = qrIntervalSeconds;
       updateTimerUi();
     } catch (err) {
       showToast(translateAuthError(err), "error");
@@ -802,7 +890,7 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
     const secEl = document.getElementById("qr-seconds-text");
     const barEl = document.getElementById("qr-timer-bar");
     if (secEl) secEl.textContent = String(secondsLeft);
-    if (barEl) barEl.style.width = `${Math.max(0, (secondsLeft / 60) * 100)}%`;
+    if (barEl) barEl.style.width = `${Math.max(0, (secondsLeft / qrIntervalSeconds) * 100)}%`;
   }
 
   await rotateQrNow();
@@ -815,6 +903,14 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
       updateTimerUi();
     }
   }, 1000);
+
+  document.getElementById("qr-duration-select")?.addEventListener("change", async (e) => {
+    const val = Number(e.target.value);
+    if (!val || val < 15) return;
+    qrIntervalSeconds = val;
+    showToast(`Durasi ganti QR diatur ke ${val >= 60 ? `${val / 60} menit` : `${val} detik`}.`, "success");
+    await rotateQrNow();
+  });
 
   document.getElementById("qr-meeting-select")?.addEventListener("change", async (e) => {
     const found = openMeetings.find((m) => m.id === e.target.value);
