@@ -215,7 +215,12 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
                 rec?.selfieData
                   ? `<div class="member-avatar-wrap" data-view-selfie="${rec.selfieData}" data-selfie-name="${escapeHtml(member.nama)}" title="Klik untuk lihat foto selfie">
                       <img src="${rec.selfieData}" alt="Selfie" class="member-avatar-img" />
-                      <span class="avatar-cam-dot" aria-hidden="true">📷</span>
+                      <span class="avatar-cam-dot" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="10" height="10">
+                          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/>
+                          <circle cx="12" cy="13" r="3"/>
+                        </svg>
+                      </span>
                     </div>`
                   : `<div class="member-avatar-letter">${escapeHtml(getInitials(member.nama))}</div>`
               }

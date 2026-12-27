@@ -60,13 +60,7 @@ async function stopCamerasOnly() {
   }
 }
 
-function getGreetingByHour() {
-  const h = new Date().getHours();
-  if (h >= 4 && h < 11) return "Selamat pagi!";
-  if (h >= 11 && h < 15) return "Selamat siang!";
-  if (h >= 15 && h < 18) return "Selamat sore!";
-  return "Selamat malam!";
-}
+const WELCOME_GREETING = "Selamat datang!";
 
 /**
  * Mengekstrak meetingId (m) dan token (t) dari hasil scan QR (berupa URL atau format ROSKO|m|t).
@@ -184,7 +178,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
 
   const firstName = escapeHtml(profile.nama.split(/\s+/)[0]);
   const initials = getInitials(profile.nama);
-  const greeting = getGreetingByHour();
+  const greeting = WELCOME_GREETING;
   const needsSchool =
     !profile.sekolah || profile.sekolah.trim().toLowerCase() === "belum diisi";
 
