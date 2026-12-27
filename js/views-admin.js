@@ -18,7 +18,7 @@ import {
   getTodayIsoDate
 } from "./data.js";
 import { translateAuthError } from "./auth.js";
-import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal } from "./ui.js";
+import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript } from "./ui.js";
 
 // Penyimpan timer QR 60 detik, listener kehadiran live, & pilihan pertemuan terakhir admin
 let qrCountdownTimer = null;
@@ -770,6 +770,11 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
     if (!qrBox) return;
 
     try {
+      if (typeof window.QRCode === "undefined") {
+        qrBox.innerHTML = `<div class="loading-inline" style="padding:40px 10px;"><div class="spinner"></div><p>Menyiapkan QR...</p></div>`;
+        await loadExternalScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js");
+      }
+
       const { token } = await createMeetingToken(currentMeeting.id, 95);
       currentUrl = `${getBaseAppUrl()}?m=${encodeURIComponent(currentMeeting.id)}&t=${encodeURIComponent(token)}`;
 
@@ -1412,6 +1417,15 @@ async function exportRekapToExcel({
   const fileName = `Rekap_Absensi_ROSKO_${monthKey}.xlsx`;
   const bulanJudul = formatNamaBulan(monthKey).toUpperCase();
 
+  // Muat library ExcelJS hanya saat tombol Download Excel diklik (hemat ~1 MB di HP)
+  if (typeof window.ExcelJS === "undefined") {
+    try {
+      await loadExternalScript("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js");
+    } catch {
+      // Akan lanjut mencoba SheetJS fallback di bawah
+    }
+  }
+
   // Utamakan ExcelJS agar hasil Excel memiliki warna header, border rapi, perataan, dan siap cetak
   if (typeof window.ExcelJS !== "undefined") {
     const wb = new window.ExcelJS.Workbook();
@@ -1754,7 +1768,15 @@ async function exportRekapToExcel({
     return;
   }
 
-  // Fallback jika ExcelJS tidak termuat -> pakai SheetJS
+  // Fallback jika ExcelJS tidak termuat -> muat SheetJS saat dibutuhkan saja
+  if (typeof window.XLSX === "undefined") {
+    try {
+      await loadExternalScript("https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js");
+    } catch {
+      showToast("Library Excel gagal dimuat. Periksa koneksi internet.", "error");
+      return;
+    }
+  }
   if (typeof window.XLSX === "undefined") {
     showToast("Library Excel gagal dimuat. Periksa koneksi internet.", "error");
     return;

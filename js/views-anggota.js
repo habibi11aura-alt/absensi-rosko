@@ -13,7 +13,7 @@ import {
   formatNamaBulan
 } from "./data.js";
 import { updateOwnProfile, logoutUser, translateAuthError } from "./auth.js";
-import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal } from "./ui.js";
+import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript } from "./ui.js";
 
 // Penyimpan resource kamera/scanner & listener real-time agar bersih saat pindah halaman
 let activeCameraStream = null;
@@ -766,10 +766,28 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
   async function startQrScanner() {
     const readerBox = document.getElementById("qr-reader-container");
     const startBox = document.getElementById("qr-start-box");
+    const startBtn = document.getElementById("btn-start-qr");
 
     if (typeof window.Html5Qrcode === "undefined") {
-      showToast("Library QR Scanner gagal dimuat. Periksa koneksi internet.", "error");
-      return;
+      if (startBtn) {
+        startBtn.disabled = true;
+        startBtn.innerHTML = `<span>Menyiapkan kamera scanner...</span>`;
+      }
+      try {
+        await loadExternalScript("https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js");
+      } catch {
+        showToast("Library QR Scanner gagal dimuat. Periksa koneksi internet.", "error");
+        if (startBtn) {
+          startBtn.disabled = false;
+          startBtn.innerHTML = `<span>Scan QR untuk Hadir</span>`;
+        }
+        return;
+      } finally {
+        if (startBtn) {
+          startBtn.disabled = false;
+          startBtn.innerHTML = `<span>Scan QR untuk Hadir</span>`;
+        }
+      }
     }
 
     readerBox?.classList.remove("hidden");

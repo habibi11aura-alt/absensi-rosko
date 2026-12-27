@@ -45,6 +45,30 @@ export function getInitials(name) {
 }
 
 // =====================================================================
+// LAZY LOADER SCRIPT EKSTERNAL (AGAR LOADING AWAL DI HP SUPER CEPAT)
+// =====================================================================
+const loadedScriptPromises = new Map();
+
+export function loadExternalScript(url) {
+  if (loadedScriptPromises.has(url)) {
+    return loadedScriptPromises.get(url);
+  }
+  const p = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = url;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      loadedScriptPromises.delete(url);
+      reject(new Error(`Gagal memuat library dari ${url}`));
+    };
+    document.head.appendChild(script);
+  });
+  loadedScriptPromises.set(url, p);
+  return p;
+}
+
+// =====================================================================
 // MODAL DIALOG & PENAMPIL FOTO SELFIE
 // =====================================================================
 let activeModalOnClose = null;
