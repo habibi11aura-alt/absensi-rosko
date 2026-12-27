@@ -1,8 +1,6 @@
 import {
   listAllUsers,
   adminUpdateUser,
-  adminCreateManualMember,
-  adminDeleteUserDoc,
   listAllMeetings,
   createMeeting,
   updateMeetingStatus,
@@ -980,7 +978,6 @@ export async function renderAdminAnggotaView(container, profile) {
         const isSelf = u.uid === profile.uid;
         const isAdminUser = u.role === "admin";
         const isActive = u.aktif !== false;
-        const isManual = u.isManual === true;
 
         return `
           <div class="anggota-item ${!isActive ? "anggota-inactive" : ""}">
@@ -996,7 +993,6 @@ export async function renderAdminAnggotaView(container, profile) {
                   <span class="role-badge ${isAdminUser ? "role-admin" : "role-anggota"}">
                     ${isAdminUser ? "Admin" : "Anggota"}
                   </span>
-                  ${isManual ? `<span class="role-badge role-off">Input Manual</span>` : ""}
                   ${!isActive ? `<span class="role-badge role-off">Nonaktif</span>` : ""}
                 </div>
               </div>
@@ -1006,21 +1002,15 @@ export async function renderAdminAnggotaView(container, profile) {
               <button type="button" class="btn btn-secondary btn-xs" data-edit-user="${u.uid}">
                 Edit
               </button>
-              ${
-                !isManual
-                  ? `<button
-                      type="button"
-                      class="btn ${isAdminUser ? "btn-secondary" : "btn-primary"} btn-xs"
-                      data-toggle-role="${u.uid}"
-                      ${isSelf ? "disabled" : ""}
-                      title="${isSelf ? "Tidak bisa mengubah peran akun sendiri" : ""}"
-                    >
-                      ${isAdminUser ? "Jadikan Anggota" : "Jadikan Admin"}
-                    </button>`
-                  : `<button type="button" class="btn btn-outline-danger btn-xs" data-delete-manual="${u.uid}">
-                      Hapus
-                    </button>`
-              }
+              <button
+                type="button"
+                class="btn ${isAdminUser ? "btn-secondary" : "btn-primary"} btn-xs"
+                data-toggle-role="${u.uid}"
+                ${isSelf ? "disabled" : ""}
+                title="${isSelf ? "Tidak bisa mengubah peran akun sendiri" : ""}"
+              >
+                ${isAdminUser ? "Jadikan Anggota" : "Jadikan Admin"}
+              </button>
               <button
                 type="button"
                 class="btn btn-outline-danger btn-xs"
@@ -1037,14 +1027,9 @@ export async function renderAdminAnggotaView(container, profile) {
 
     container.innerHTML = `
       <div class="admin-wrap">
-        <div class="rekap-header-bar">
-          <div>
-            <h1 class="rekap-title">Kelola Anggota</h1>
-            <p class="rekap-sub">${users.length} Terdaftar (${totalAdmin} Admin • ${totalAnggota} Anggota)</p>
-          </div>
-          <button type="button" id="btn-add-manual-member" class="btn btn-primary btn-sm">
-            + Tambah Anggota
-          </button>
+        <div class="section-header-clean">
+          <h1>Kelola Anggota</h1>
+          <p>${users.length} Terdaftar (${totalAdmin} Admin • ${totalAnggota} Anggota)</p>
         </div>
 
         <div class="search-bar-row">
@@ -1066,71 +1051,6 @@ export async function renderAdminAnggotaView(container, profile) {
         </div>
       </div>
     `;
-
-    // Event: Tambah Anggota Manual (bagi anggota yang belum sempat login sendiri)
-    document.getElementById("btn-add-manual-member")?.addEventListener("click", () => {
-      openModal({
-        title: "Tambah Anggota Manual",
-        bodyHtml: `
-          <p class="card-desc" style="margin-bottom: 14px;">
-            Gunakan ini jika ada anggota yang belum pernah login sendiri tetapi namanya perlu langsung masuk daftar absen &amp; rekap.
-          </p>
-          <form id="form-manual-member" novalidate>
-            <div class="form-group">
-              <label for="mm-nama">Nama Lengkap</label>
-              <div class="input-wrap"><input id="mm-nama" type="text" placeholder="Contoh: Ahmad Fauzi" required autofocus /></div>
-            </div>
-            <div class="form-group">
-              <label for="mm-sekolah">Asal Sekolah</label>
-              <div class="input-wrap"><input id="mm-sekolah" type="text" placeholder="Contoh: SMAN 1 Semarang" required /></div>
-            </div>
-            <div class="form-group">
-              <label for="mm-email">Email (Opsional)</label>
-              <div class="input-wrap"><input id="mm-email" type="email" placeholder="Boleh dikosongkan" /></div>
-            </div>
-            <button type="submit" id="btn-mm-save" class="btn btn-primary btn-block">
-              Simpan ke Daftar Anggota
-            </button>
-          </form>
-        `
-      });
-
-      document.getElementById("form-manual-member")?.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const nama = document.getElementById("mm-nama").value;
-        const sekolah = document.getElementById("mm-sekolah").value;
-        const email = document.getElementById("mm-email").value;
-        const btn = document.getElementById("btn-mm-save");
-
-        btn.disabled = true;
-        btn.textContent = "Menyimpan...";
-        try {
-          await adminCreateManualMember({ nama, sekolah, email });
-          closeModal();
-          showToast(`${nama.trim()} ditambahkan ke daftar anggota.`, "success");
-          await refresh();
-        } catch (err) {
-          showToast(translateAuthError(err), "error");
-          btn.disabled = false;
-          btn.textContent = "Simpan ke Daftar Anggota";
-        }
-      });
-    });
-
-    container.querySelectorAll("[data-delete-manual]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const u = users.find((x) => x.uid === btn.dataset.deleteManual);
-        if (!u) return;
-        if (!window.confirm(`Hapus data manual "${u.nama}" dari daftar anggota?`)) return;
-        try {
-          await adminDeleteUserDoc(u.uid);
-          showToast(`Data manual ${u.nama} dihapus.`, "success");
-          await refresh();
-        } catch (err) {
-          showToast(translateAuthError(err), "error");
-        }
-      });
-    });
 
     const input = document.getElementById("search-anggota-input");
     input?.addEventListener("input", (e) => {

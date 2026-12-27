@@ -28,21 +28,17 @@ service cloud.firestore {
       allow list: if isAdmin();
 
       // Pendaftaran akun baru:
-      // - Admin boleh menambahkan anggota manual ke daftar (misal yang belum sempat login)
-      // - Pengguna baru hanya boleh membuat dokumen dengan UID miliknya sendiri
+      // - Hanya boleh membuat dokumen dengan UID miliknya sendiri
       // - Role WAJIB 'anggota' (tidak bisa mendaftar sebagai admin)
-      allow create: if isAdmin()
-        || (
-          isSignedIn()
-          && request.auth.uid == uid
-          && request.resource.data.role == 'anggota'
-          && request.resource.data.aktif == true
-          && request.resource.data.nama is string
-          && request.resource.data.nama.size() >= 2
-          && request.resource.data.sekolah is string
-          && request.resource.data.sekolah.size() >= 2
-          && request.resource.data.email == request.auth.token.email
-        );
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == 'anggota'
+        && request.resource.data.aktif == true
+        && request.resource.data.nama is string
+        && request.resource.data.nama.size() >= 2
+        && request.resource.data.sekolah is string
+        && request.resource.data.sekolah.size() >= 2
+        && request.resource.data.email == request.auth.token.email;
 
       // Update profil:
       // - Admin boleh mengubah data siapa saja (termasuk ubah role admin <-> anggota)
