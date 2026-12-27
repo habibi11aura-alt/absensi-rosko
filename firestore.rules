@@ -1,0 +1,132 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Cek apakah pengguna sudah login
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Ambil dokumen profil user yang sedang login
+    function myUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // Cek apakah pengguna memiliki role "admin" di Firestore
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && myUserDoc().data.role == 'admin';
+    }
+
+    // =========================================================
+    // 1. KOLEKSI USERS (Profil & Peran Anggota / Admin)
+    // =========================================================
+    match /users/{uid} {
+      // Anggota hanya boleh membaca data miliknya sendiri; Admin boleh membaca semua
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      // Pendaftaran akun baru:
+      // - Hanya boleh membuat dokumen dengan UID miliknya sendiri
+      // - Role WAJIB 'anggota' (tidak bisa mendaftar sebagai admin)
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == 'anggota'
+        && request.resource.data.aktif == true
+        && request.resource.data.nama is string
+        && request.resource.data.nama.size() >= 2
+        && request.resource.data.sekolah is string
+        && request.resource.data.sekolah.size() >= 2
+        && request.resource.data.email == request.auth.token.email;
+
+      // Update profil:
+      // - Admin boleh mengubah data siapa saja (termasuk ubah role admin <-> anggota)
+      // - Anggota hanya boleh mengubah nama & sekolah miliknya sendiri,
+      //   TIDAK BOLEH mengubah role, email, atau status aktif
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nama', 'sekolah', 'updatedAt'])
+          && request.resource.data.nama is string
+          && request.resource.data.nama.size() >= 2
+          && request.resource.data.sekolah is string
+          && request.resource.data.sekolah.size() >= 2
+        );
+
+      // Hanya admin yang boleh menghapus data anggota (tidak boleh hapus dirinya sendiri)
+      allow delete: if isAdmin() && request.auth.uid != uid;
+    }
+
+    // =========================================================
+    // 2. KOLEKSI MEETINGS (Daftar Pertemuan ROSKO)
+    // =========================================================
+    match /meetings/{meetingId} {
+      // Semua akun yang login boleh melihat daftar pertemuan
+      allow read: if isSignedIn();
+      // Hanya admin yang boleh membuat, mengubah, menutup, atau menghapus pertemuan
+      allow create, update, delete: if isAdmin();
+
+      // Subkoleksi token QR yang berganti tiap 60 detik:
+      // HANYA admin yang boleh membaca/menulis token.
+      // Anggota tidak dapat mengintip kode QR langsung dari Firestore.
+      match /tokens/{tokenId} {
+        allow read, write: if isAdmin();
+      }
+    }
+
+    // =========================================================
+    // 3. KOLEKSI ATTENDANCE (Data Kehadiran)
+    //    Format ID dokumen wajib: {meetingId}_{uid}
+    // =========================================================
+    match /attendance/{docId} {
+      // Anggota hanya boleh melihat riwayat miliknya sendiri; Admin melihat semua
+      allow get: if isSignedIn() && (
+        isAdmin()
+        || (resource != null && resource.data.uid == request.auth.uid)
+        || (resource == null && docId.matches('^[^_]+_' + request.auth.uid + '$'))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.uid == request.auth.uid
+      );
+
+      // Mencatat kehadiran:
+      // - Admin boleh mengisi/mencatat H/I/S/A untuk siapa saja (termasuk koreksi)
+      // - Anggota hanya boleh mencatat kehadirannya sendiri SEKALI per pertemuan
+      //   (ID dokumen wajib {meetingId}_{uid} & pertemuan masih 'open'):
+      //   1) HADIR ('H'): wajib scan QR aktif (belum kedaluwarsa) + foto selfie
+      //   2) IZIN ('I') / SAKIT ('S'): wajib mengisi keterangan (izin ke mana / sakit apa)
+      allow create: if isAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.meetingId is string
+          && docId == request.resource.data.meetingId + '_' + request.auth.uid
+          && exists(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId))
+          && get(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId)).data.status == 'open'
+          && (
+            (
+              request.resource.data.status == 'H'
+              && request.resource.data.scannedToken is string
+              && request.resource.data.selfieData is string
+              && request.resource.data.selfieData.size() > 100
+              && request.resource.data.selfieData.size() < 350000
+              && exists(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId)/tokens/$(request.resource.data.scannedToken))
+              && get(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId)/tokens/$(request.resource.data.scannedToken)).data.expiresAt > request.time
+            )
+            || (
+              (request.resource.data.status == 'I' || request.resource.data.status == 'S')
+              && request.resource.data.keterangan is string
+              && request.resource.data.keterangan.size() >= 3
+              && request.resource.data.keterangan.size() <= 300
+            )
+          )
+        );
+
+      // Hanya admin yang boleh mengubah (misal ganti H/I/S/A) atau menghapus absensi
+      allow update, delete: if isAdmin();
+    }
+  }
+}

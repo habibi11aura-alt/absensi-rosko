@@ -1,0 +1,438 @@
+import { isFirebaseConfigured } from "./firebase-config.js";
+import {
+  loginUser,
+  loginWithGoogle,
+  registerMember,
+  completeUserProfile,
+  resetPassword,
+  logoutUser,
+  subscribeAuthState,
+  translateAuthError
+} from "./auth.js";
+import { renderNavigation, showToast } from "./ui.js";
+import {
+  renderPresensiView,
+  renderRiwayatView,
+  renderProfilView,
+  cleanupAnggotaMedia
+} from "./views-anggota.js";
+import {
+  renderAdminPertemuanView,
+  renderAdminQrView,
+  renderAdminAnggotaView,
+  renderAdminRekapView,
+  cleanupAdminTimers
+} from "./views-admin.js";
+
+// =====================================================================
+// TANGKAP PARAMETER QR/LINK PERTEMUAN DARI URL (?m=...&t=...)
+// Disimpan sementara di sessionStorage agar tetap terbawa setelah login
+// =====================================================================
+const PENDING_QR_KEY = "rosko_pending_qr";
+
+function captureQrFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const m = params.get("m");
+  const t = params.get("t");
+  if (m && t) {
+    sessionStorage.setItem(PENDING_QR_KEY, JSON.stringify({ meetingId: m, token: t }));
+    // Bersihkan query dari address bar tanpa reload
+    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+    window.history.replaceState({}, "", cleanUrl);
+  }
+}
+
+function getPendingQr() {
+  try {
+    const raw = sessionStorage.getItem(PENDING_QR_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingQr() {
+  sessionStorage.removeItem(PENDING_QR_KEY);
+}
+
+captureQrFromUrl();
+
+// =====================================================================
+// STATE & LAYAR UTAMA
+// =====================================================================
+const state = {
+  user: null,
+  profile: null,
+  activeTab: null
+};
+
+const screens = {
+  loading: document.getElementById("screen-loading"),
+  auth: document.getElementById("screen-auth"),
+  complete: document.getElementById("screen-complete-profile"),
+  app: document.getElementById("screen-app")
+};
+
+let loadingCancelTimer = null;
+
+function showScreen(name) {
+  Object.entries(screens).forEach(([key, el]) => {
+    el.classList.toggle("hidden", key !== name);
+  });
+
+  const cancelBtn = document.getElementById("btn-loading-cancel");
+  if (loadingCancelTimer) {
+    clearTimeout(loadingCancelTimer);
+    loadingCancelTimer = null;
+  }
+  if (cancelBtn) {
+    cancelBtn.classList.add("hidden");
+    if (name === "loading") {
+      loadingCancelTimer = setTimeout(() => {
+        cancelBtn.classList.remove("hidden");
+      }, 4500);
+    }
+  }
+}
+
+document.getElementById("btn-loading-cancel")?.addEventListener("click", async () => {
+  try {
+    await logoutUser();
+  } catch {
+    // Abaikan jika belum login
+  }
+  showScreen("auth");
+  showAuthView("login");
+});
+
+// =====================================================================
+// AUTH VIEWS (LOGIN / DAFTAR / LUPA KATA SANDI)
+// =====================================================================
+const authViews = {
+  login: document.getElementById("auth-view-login"),
+  register: document.getElementById("auth-view-register"),
+  reset: document.getElementById("auth-view-reset")
+};
+
+const authAlertEl = document.getElementById("auth-alert");
+
+function setAuthAlert(message, type = "error") {
+  if (!message) {
+    authAlertEl.classList.add("hidden");
+    authAlertEl.textContent = "";
+    return;
+  }
+  authAlertEl.className = `alert alert-${type}`;
+  authAlertEl.textContent = message;
+  authAlertEl.classList.remove("hidden");
+}
+
+function showAuthView(viewName) {
+  setAuthAlert(null);
+  Object.entries(authViews).forEach(([key, el]) => {
+    el.classList.toggle("hidden", key !== viewName);
+  });
+}
+
+document.querySelectorAll(".input-toggle-pw").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const input = document.getElementById(btn.dataset.target);
+    if (!input) return;
+    input.type = input.type === "password" ? "text" : "password";
+  });
+});
+
+document.getElementById("btn-goto-register")?.addEventListener("click", () => showAuthView("register"));
+document.getElementById("btn-goto-reset")?.addEventListener("click", () => showAuthView("reset"));
+document.getElementById("btn-goto-login-from-reg")?.addEventListener("click", () => showAuthView("login"));
+document.getElementById("btn-goto-login-from-reset")?.addEventListener("click", () => showAuthView("login"));
+
+// Form Login Email
+document.getElementById("form-login")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAuthAlert(null);
+
+  const email = document.getElementById("login-email").value;
+  const password = document.getElementById("login-password").value;
+  const btn = document.getElementById("btn-login-submit");
+
+  if (!email.trim() || !password) {
+    setAuthAlert("Isi email dan kata sandi terlebih dahulu.");
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Memproses...";
+  try {
+    await loginUser(email, password);
+    showToast("Berhasil masuk!", "success");
+  } catch (err) {
+    setAuthAlert(translateAuthError(err), "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Masuk";
+  }
+});
+
+// Login / Daftar Google (pilih akun lalu langsung masuk)
+async function handleGoogleAuth(btn) {
+  setAuthAlert(null);
+  const originalHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = "Menghubungkan ke Google...";
+  try {
+    await loginWithGoogle();
+    showToast("Berhasil masuk dengan Google!", "success");
+  } catch (err) {
+    console.error("[ROSKO] Error login Google:", err);
+    showScreen("auth");
+    setAuthAlert(translateAuthError(err), "error");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = originalHtml;
+  }
+}
+
+document.getElementById("btn-google-login")?.addEventListener("click", (e) => {
+  handleGoogleAuth(e.currentTarget);
+});
+document.getElementById("btn-google-register")?.addEventListener("click", (e) => {
+  handleGoogleAuth(e.currentTarget);
+});
+
+// Form Daftar Anggota
+document.getElementById("form-register")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAuthAlert(null);
+
+  const nama = document.getElementById("reg-nama").value;
+  const sekolah = document.getElementById("reg-sekolah").value;
+  const email = document.getElementById("reg-email").value;
+  const password = document.getElementById("reg-password").value;
+  const confirmPw = document.getElementById("reg-password-confirm").value;
+  const btn = document.getElementById("btn-register-submit");
+
+  if (!nama.trim() || !sekolah.trim() || !email.trim() || !password) {
+    setAuthAlert("Semua kolom wajib diisi.");
+    return;
+  }
+  if (password !== confirmPw) {
+    setAuthAlert("Konfirmasi kata sandi tidak cocok.");
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Mendaftarkan...";
+  try {
+    await registerMember({ nama, sekolah, email, password });
+    showToast("Pendaftaran berhasil! Selamat datang di ROSKO.", "success");
+    e.target.reset();
+  } catch (err) {
+    console.error("[ROSKO] Error pendaftaran:", err);
+    showScreen("auth");
+    setAuthAlert(translateAuthError(err), "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Daftar Sekarang";
+  }
+});
+
+// Form Reset Kata Sandi
+document.getElementById("form-reset")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAuthAlert(null);
+
+  const email = document.getElementById("reset-email").value;
+  const btn = document.getElementById("btn-reset-submit");
+
+  btn.disabled = true;
+  btn.textContent = "Mengirim...";
+  try {
+    await resetPassword(email);
+    setAuthAlert(
+      "Tautan reset kata sandi sudah dikirim. Cek kotak masuk atau folder Spam di email kamu.",
+      "success"
+    );
+  } catch (err) {
+    setAuthAlert(translateAuthError(err), "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Kirim Tautan Reset";
+  }
+});
+
+// Form Lengkapi Profil
+document.getElementById("form-complete-profile")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const alertEl = document.getElementById("complete-alert");
+  alertEl.classList.add("hidden");
+
+  const nama = document.getElementById("complete-nama").value;
+  const sekolah = document.getElementById("complete-sekolah").value;
+  const btn = document.getElementById("btn-complete-submit");
+
+  btn.disabled = true;
+  btn.textContent = "Menyimpan...";
+  try {
+    await completeUserProfile({ nama, sekolah });
+    showToast("Profil berhasil disimpan!", "success");
+  } catch (err) {
+    alertEl.className = "alert alert-error";
+    alertEl.textContent = translateAuthError(err);
+    alertEl.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Simpan Profil";
+  }
+});
+
+document.getElementById("btn-complete-logout")?.addEventListener("click", () => logoutUser());
+document.getElementById("btn-sidebar-logout")?.addEventListener("click", async () => {
+  await cleanupAnggotaMedia();
+  cleanupAdminTimers();
+  await logoutUser();
+  showToast("Kamu sudah keluar.", "info");
+});
+document.getElementById("btn-topbar-profile")?.addEventListener("click", () => {
+  selectTab("profil");
+});
+
+// =====================================================================
+// ROUTING HALAMAN AKTIF
+// =====================================================================
+function getDefaultTab(role) {
+  // Jika pengguna membuka dari scan QR/link pertemuan, langsung arahkan ke Presensi/Absen
+  if (getPendingQr()) return "absen";
+  return role === "admin" ? "pertemuan" : "absen";
+}
+
+function getAllowedTabs(role) {
+  if (role === "admin") {
+    return ["pertemuan", "qr", "anggota", "rekap", "absen", "riwayat", "profil"];
+  }
+  return ["absen", "riwayat", "profil"];
+}
+
+async function selectTab(tabId) {
+  if (!state.profile) return;
+  await cleanupAnggotaMedia();
+  cleanupAdminTimers();
+
+  const allowed = getAllowedTabs(state.profile.role);
+  state.activeTab = allowed.includes(tabId) ? tabId : getDefaultTab(state.profile.role);
+
+  renderNavigation(state.profile, state.activeTab, selectTab);
+  const container = document.getElementById("app-content");
+
+  switch (state.activeTab) {
+    case "pertemuan":
+      await renderAdminPertemuanView(container, state.profile, selectTab);
+      break;
+    case "qr":
+      await renderAdminQrView(container, state.profile, selectTab);
+      break;
+    case "anggota":
+      await renderAdminAnggotaView(container, state.profile);
+      break;
+    case "rekap":
+      await renderAdminRekapView(container);
+      break;
+    case "absen":
+      await renderPresensiView(container, state.profile, getPendingQr(), clearPendingQr);
+      break;
+    case "riwayat":
+      await renderRiwayatView(container, state.profile);
+      break;
+    case "profil":
+      await renderProfilView(container, state.profile);
+      break;
+  }
+
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// =====================================================================
+// INISIALISASI AUTH & ROLE REAL-TIME
+// =====================================================================
+if (!isFirebaseConfigured()) {
+  document.getElementById("config-warning")?.classList.remove("hidden");
+}
+
+subscribeAuthState(async (authState) => {
+  switch (authState.status) {
+    case "unconfigured":
+      state.user = null;
+      state.profile = null;
+      showScreen("auth");
+      showAuthView("login");
+      break;
+
+    case "signed-out":
+      await cleanupAnggotaMedia();
+      cleanupAdminTimers();
+      state.user = null;
+      state.profile = null;
+      state.activeTab = null;
+      showScreen("auth");
+      showAuthView("login");
+      break;
+
+    case "loading-profile":
+      document.getElementById("loading-text").textContent = "Memeriksa akun...";
+      showScreen("loading");
+      break;
+
+    case "needs-profile": {
+      state.user = authState.user;
+      state.profile = null;
+      const nameInput = document.getElementById("complete-nama");
+      const schoolInput = document.getElementById("complete-sekolah");
+      if (nameInput) nameInput.value = authState.user?.displayName || "";
+      if (schoolInput) schoolInput.value = "";
+      showScreen("complete");
+      break;
+    }
+
+    case "profile-error":
+      state.user = authState.user;
+      state.profile = null;
+      showScreen("auth");
+      showAuthView("login");
+      setAuthAlert(authState.error || "Gagal membaca profil dari Firestore.", "error");
+      break;
+
+    case "signed-in": {
+      const prevRole = state.profile?.role;
+      const prevSchool = state.profile?.sekolah;
+      state.user = authState.user;
+      state.profile = authState.profile;
+
+      if (!state.profile.aktif) {
+        await logoutUser();
+        showScreen("auth");
+        showAuthView("login");
+        setAuthAlert("Akun kamu sedang dinonaktifkan oleh admin ROSKO.", "error");
+        return;
+      }
+
+      showScreen("app");
+
+      if (!state.activeTab || prevRole !== state.profile.role) {
+        if (prevRole && prevRole !== state.profile.role) {
+          showToast(
+            `Peran akun diperbarui menjadi ${state.profile.role === "admin" ? "Admin" : "Anggota"}!`,
+            "success"
+          );
+        }
+        await selectTab(getDefaultTab(state.profile.role));
+      } else if (prevSchool !== state.profile.sekolah && state.activeTab === "absen") {
+        // Setelah anggota baru selesai isi Asal Sekolah, langsung masuk tampilan Presensi
+        await selectTab("absen");
+      } else {
+        // Perbarui header/sidebar tanpa mengganggu kamera/timer aktif
+        renderNavigation(state.profile, state.activeTab, selectTab);
+      }
+      break;
+    }
+  }
+});

@@ -1,0 +1,8 @@
+# Folder salinan sementara untuk drag & drop manual
+siap-upload/
+
+# File sistem & log
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
