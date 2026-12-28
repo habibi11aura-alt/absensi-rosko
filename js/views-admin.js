@@ -1336,7 +1336,7 @@ export async function renderAdminAnggotaView(container, profile) {
             <input
               id="search-anggota-input"
               type="search"
-              placeholder="Cari nama, sekolah, atau email..."
+              placeholder="Cari nama, sekolah, divisi, atau email..."
               value="${escapeHtml(search)}"
             />
           </div>
@@ -1662,6 +1662,7 @@ export async function renderAdminRekapView(container) {
           <td>${escapeHtml(formatTanggalPendek(n.tanggal))}</td>
           <td class="col-bold-dark">${escapeHtml(n.nama)}</td>
           <td>${escapeHtml(n.sekolah)}</td>
+          <td>${escapeHtml(n.divisi || "-")}</td>
           <td><span class="pill ${n.status === "Izin" ? "pill-izin" : "pill-sakit"}">${n.status}</span></td>
           <td class="col-wrap">${escapeHtml(n.keterangan)}</td>
         </tr>
@@ -1768,6 +1769,7 @@ export async function renderAdminRekapView(container) {
                   <th>Tanggal</th>
                   <th>Nama</th>
                   <th>Sekolah</th>
+                  <th>Divisi</th>
                   <th>Status</th>
                   <th>Keterangan (Ke mana / Sakit apa)</th>
                 </tr>
@@ -2219,6 +2221,7 @@ async function exportRekapToExcel({
     "No",
     "Nama",
     "Sekolah",
+    "Divisi",
     ...monthMeetings.map((m) => `${formatTanggalKolom(m.tanggal)} (${m.judul})`),
     "Hadir (H)",
     "Izin (I)",
@@ -2235,6 +2238,7 @@ async function exportRekapToExcel({
       row.no,
       row.member.nama,
       row.member.sekolah || "-",
+      row.member.divisi && row.member.divisi !== "Belum diisi" ? row.member.divisi : "-",
       ...row.cells.map((c) => c.status),
       row.countH,
       row.countI,

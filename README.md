@@ -6,7 +6,7 @@ Aplikasi web presensi responsif (**HP & Desktop**) dengan dukungan **PWA** berba
 - **Login & Peran Aman (`admin` / `anggota`)**:
   - Masuk dengan Email/Password atau akun Google (pilihan akun otomatis).
   - Pendaftaran akun baru otomatis berstatus `anggota` (dikunci di `firestore.rules`).
-  - Pilihan dropdown baku sekolah se-Kota Semarang (SMA/SMK/MA) + opsi *Lainnya*.
+  - Pilihan dropdown baku sekolah se-Kota Semarang (SMA/SMK/MA) + opsi *Lainnya*, serta pilihan **7 Divisi ROSKO** (*BPH, Kaderisasi, Humas, Media Iptek dan Jurnalistik, Sapras dan Evaluasi, Dakwah dan Dai, Enterpreneur*).
   - Admin dapat mengangkat/menurunkan pengurus lain menjadi admin langsung dari menu **Anggota**.
 - **Panel Admin (`ROSKO Admin`)**:
   - Buat pertemuan (dilengkapi opsi **Jam Tutup Otomatis** & **Buka Lagi** fleksibel), tutup manual, dan hapus pertemuan.
