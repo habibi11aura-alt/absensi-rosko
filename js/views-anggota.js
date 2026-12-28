@@ -69,6 +69,12 @@ async function stopCamerasOnly() {
 }
 
 const WELCOME_GREETING = "Selamat datang!";
+const STATUS_LABELS = {
+  H: "Hadir",
+  I: "Izin",
+  S: "Sakit",
+  A: "Alpa"
+};
 
 /**
  * Mengekstrak meetingId (m) dan token (t) dari hasil scan QR (berupa URL atau format ROSKO|m|t).
@@ -385,6 +391,14 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
     let meetingCardHtml = "";
     if (activeMeeting) {
       const autoCloseLabel = formatAutoCloseLabel(activeMeeting);
+      const statusPillHtml = existingRecord
+        ? `<div class="qr-status-pill pill-ok">✓ Sudah tercatat (${STATUS_LABELS[existingRecord.status] || "Alpa"})</div>`
+        : isQrReady
+          ? `<div class="qr-status-pill pill-ok">✓ QR berhasil dipindai</div>`
+          : !activeClosed
+            ? `<div class="qr-status-pill pill-wait">Menunggu scan QR pertemuan</div>`
+            : `<div class="qr-status-pill pill-closed">Waktu absensi sudah berakhir / ditutup</div>`;
+
       meetingCardHtml = `
         <div class="meeting-hero-card">
           <div class="meeting-hero-title">
@@ -407,14 +421,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
             </svg>
             <span>${escapeHtml(activeMeeting.lokasi || "ROSKO")}</span>
           </div>
-          ${existingRecord
-          ? `<div class="qr-status-pill pill-ok">✓ Sudah tercatat (${existingRecord.status === "H" ? "Hadir" : existingRecord.status === "I" ? "Izin" : existingRecord.status === "S" ? "Sakit" : "Alpa"})</div>`
-          : isQrReady
-            ? `<div class="qr-status-pill pill-ok">✓ QR berhasil dipindai</div>`
-            : !activeClosed
-              ? `<div class="qr-status-pill pill-wait">Menunggu scan QR pertemuan</div>`
-              : `<div class="qr-status-pill pill-closed">Waktu absensi sudah berakhir / ditutup</div>`
-        }
+          ${statusPillHtml}
         </div>
       `;
     } else {
@@ -435,14 +442,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
 
     let actionAreaHtml = "";
     if (existingRecord) {
-      const statusLabel =
-        existingRecord.status === "H"
-          ? "Hadir"
-          : existingRecord.status === "I"
-            ? "Izin"
-            : existingRecord.status === "S"
-              ? "Sakit"
-              : "Alpa";
+      const statusLabel = STATUS_LABELS[existingRecord.status] || "Alpa";
 
       actionAreaHtml = `
         <div class="attended-done-card">
