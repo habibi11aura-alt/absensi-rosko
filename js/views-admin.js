@@ -14,6 +14,7 @@ import {
   formatTanggalLengkap,
   formatTanggalKolom,
   formatNamaBulan,
+  formatWaktuTimestamp,
   getCurrentMonthKey,
   getTodayIsoDate
 } from "./data.js";
@@ -270,6 +271,10 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
                 <div class="member-name">${escapeHtml(member.nama)}</div>
                 <div class="member-meta">${escapeHtml(member.sekolah || "-")}${
                   member.role === "admin" ? " • Admin" : ""
+                }${
+                  effectiveStatus === "H" && rec?.createdAt
+                    ? ` • ${escapeHtml(formatWaktuTimestamp(rec.createdAt))}`
+                    : ""
                 }</div>
                 ${noteHtml}
               </div>
@@ -420,6 +425,11 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
               <div class="selfie-gallery-meta">
                 <div class="selfie-gallery-name">${escapeHtml(member.nama)}</div>
                 <div class="selfie-gallery-school">${escapeHtml(member.sekolah || "-")}</div>
+                ${
+                  rec?.createdAt
+                    ? `<div class="selfie-gallery-school" style="color: var(--emerald-700); font-weight: 600; margin-top: 2px;">${escapeHtml(formatWaktuTimestamp(rec.createdAt))}</div>`
+                    : ""
+                }
                 <button type="button" class="btn btn-outline-danger btn-xs btn-block" style="margin-top:8px;" data-reject-uid="${member.uid}">
                   Tolak → Alpa
                 </button>
