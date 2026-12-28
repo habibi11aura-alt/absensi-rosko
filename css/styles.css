@@ -3141,3 +3141,59 @@ body {
   padding: 3px 8px;
   border-radius: 7px;
 }
+
+
+/* Banner peringatan halus jika dibuka dari browser bawaan WA / IG */
+.inapp-banner {
+  position: sticky;
+  top: 0;
+  z-index: 9500;
+  background: var(--amber-50);
+  border-bottom: 1px solid var(--amber-200);
+  color: var(--text-main);
+  padding: 10px 14px;
+}
+
+.inapp-banner-content {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.inapp-banner-text {
+  flex: 1;
+  min-width: 210px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--amber-700);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inapp-banner-text strong {
+  color: var(--text-main);
+}
+
+.inapp-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.inapp-close-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--amber-200);
+  background: #ffffff;
+  color: var(--text-secondary);
+  border-radius: 8px;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}

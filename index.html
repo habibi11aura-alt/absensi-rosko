@@ -18,6 +18,20 @@
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
 <body>
+  <!-- Banner Deteksi Browser Bawaan WA/IG/FB (otomatis tersembunyi di Chrome/Safari biasa) -->
+  <div id="inapp-browser-banner" class="inapp-banner hidden" role="status">
+    <div class="inapp-banner-content">
+      <div class="inapp-banner-text">
+        <strong>Buka di Browser Asli</strong>
+        <span id="inapp-banner-msg"></span>
+      </div>
+      <div class="inapp-banner-actions">
+        <button type="button" id="btn-inapp-copy" class="btn btn-primary btn-xs">Salin Link</button>
+        <button type="button" id="btn-inapp-close" class="inapp-close-btn" aria-label="Tutup">&times;</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast notification container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 

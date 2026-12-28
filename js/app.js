@@ -58,6 +58,45 @@ function clearPendingQr() {
 captureQrFromUrl();
 
 // =====================================================================
+// DETEKSI BROWSER BAWAAN APLIKASI (WHATSAPP, INSTAGRAM, LINE, FB)
+// Memberikan panduan otomatis sesuai jenis HP (Android vs iPhone)
+// =====================================================================
+function initInAppBrowserNotice() {
+  const banner = document.getElementById("inapp-browser-banner");
+  const msgEl = document.getElementById("inapp-banner-msg");
+  if (!banner || !msgEl) return;
+
+  const ua = navigator.userAgent || "";
+  const isInApp =
+    /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|BytedanceWebview|Twitter/i.test(ua) ||
+    /; wv\)/i.test(ua);
+
+  if (!isInApp) return;
+
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  msgEl.innerHTML = isIOS
+    ? "Agar Login Google &amp; Kamera lancar, ketuk ikon <strong>kompas (Safari)</strong> di pojok kanan bawah untuk membuka di Safari."
+    : "Agar Login Google &amp; Kamera lancar, ketuk <strong>titik tiga (⋮)</strong> di pojok kanan atas lalu pilih <strong>Buka di Chrome / Browser</strong>.";
+
+  banner.classList.remove("hidden");
+
+  document.getElementById("btn-inapp-copy")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast("Link berhasil disalin! Tempel di Chrome atau Safari.", "success");
+    } catch {
+      window.prompt("Salin link ini lalu buka di Chrome / Safari:", window.location.href);
+    }
+  });
+
+  document.getElementById("btn-inapp-close")?.addEventListener("click", () => {
+    banner.classList.add("hidden");
+  });
+}
+
+initInAppBrowserNotice();
+
+// =====================================================================
 // STATE & LAYAR UTAMA
 // =====================================================================
 const state = {
