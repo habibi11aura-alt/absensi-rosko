@@ -3231,3 +3231,11 @@ body {
 .school-custom-wrap {
   margin-top: 8px;
 }
+
+
+/* Badge pill Divisi (selaras dengan badge Admin & Anggota) */
+.role-badge.role-divisi {
+  background: #f3f4f6;
+  color: #334155;
+  border: 1px solid #d8dee3;
+}

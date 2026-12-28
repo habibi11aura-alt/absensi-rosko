@@ -298,16 +298,26 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
               <div class="member-info">
                 <div class="member-name">${escapeHtml(member.nama)}</div>
                 <div class="member-meta">${escapeHtml(member.sekolah || "-")}${
-                  member.divisi && member.divisi !== "Belum diisi"
-                    ? ` • ${escapeHtml(member.divisi)}`
-                    : ""
-                }${
-                  member.role === "admin" ? " • Admin" : ""
-                }${
                   effectiveStatus === "H" && rec?.createdAt
                     ? ` • ${escapeHtml(formatWaktuTimestamp(rec.createdAt))}`
                     : ""
                 }</div>
+                ${
+                  (member.divisi && member.divisi !== "Belum diisi") || member.role === "admin"
+                    ? `<div style="margin-top: 5px; display:flex; gap:6px; flex-wrap:wrap;">
+                        ${
+                          member.role === "admin"
+                            ? `<span class="role-badge role-admin">Admin</span>`
+                            : ""
+                        }
+                        ${
+                          member.divisi && member.divisi !== "Belum diisi"
+                            ? `<span class="role-badge role-divisi">${escapeHtml(member.divisi)}</span>`
+                            : ""
+                        }
+                      </div>`
+                    : ""
+                }
                 ${noteHtml}
               </div>
             </div>
@@ -1280,15 +1290,16 @@ export async function renderAdminAnggotaView(container, profile) {
                   ${escapeHtml(u.nama)}
                   ${isSelf ? `<span class="self-tag">(Kamu)</span>` : ""}
                 </div>
-                <div class="member-meta">${escapeHtml(u.sekolah || "-")}${
-                  u.divisi && u.divisi !== "Belum diisi"
-                    ? ` • ${escapeHtml(u.divisi)}`
-                    : ""
-                } • ${escapeHtml(u.email || "-")}</div>
+                <div class="member-meta">${escapeHtml(u.sekolah || "-")}</div>
                 <div style="margin-top: 5px; display:flex; gap:6px; flex-wrap:wrap;">
                   <span class="role-badge ${isAdminUser ? "role-admin" : "role-anggota"}">
                     ${isAdminUser ? "Admin" : "Anggota"}
                   </span>
+                  ${
+                    u.divisi && u.divisi !== "Belum diisi"
+                      ? `<span class="role-badge role-divisi">${escapeHtml(u.divisi)}</span>`
+                      : ""
+                  }
                   ${!isActive ? `<span class="role-badge role-off">Nonaktif</span>` : ""}
                 </div>
               </div>
@@ -1336,7 +1347,7 @@ export async function renderAdminAnggotaView(container, profile) {
             <input
               id="search-anggota-input"
               type="search"
-              placeholder="Cari nama, sekolah, divisi, atau email..."
+              placeholder="Cari nama, sekolah, atau divisi..."
               value="${escapeHtml(search)}"
             />
           </div>
