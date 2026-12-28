@@ -9,7 +9,7 @@ import {
   subscribeAuthState,
   translateAuthError
 } from "./auth.js";
-import { renderNavigation, showToast } from "./ui.js";
+import { renderNavigation, showToast, bindSchoolField } from "./ui.js";
 import {
   renderPresensiView,
   renderRiwayatView,
@@ -239,20 +239,33 @@ document.getElementById("btn-google-register")?.addEventListener("click", (e) =>
   handleGoogleAuth(e.currentTarget);
 });
 
+// Inisialisasi dropdown sekolah pada Form Daftar & Form Lengkapi Profil
+const registerSchoolField = bindSchoolField({
+  selectId: "reg-sekolah-select",
+  customWrapId: "reg-sekolah-custom-wrap",
+  customInputId: "reg-sekolah-custom"
+});
+
+const completeSchoolField = bindSchoolField({
+  selectId: "complete-sekolah-select",
+  customWrapId: "complete-sekolah-custom-wrap",
+  customInputId: "complete-sekolah-custom"
+});
+
 // Form Daftar Anggota
 document.getElementById("form-register")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   setAuthAlert(null);
 
   const nama = document.getElementById("reg-nama").value;
-  const sekolah = document.getElementById("reg-sekolah").value;
+  const sekolah = registerSchoolField.getValue();
   const email = document.getElementById("reg-email").value;
   const password = document.getElementById("reg-password").value;
   const confirmPw = document.getElementById("reg-password-confirm").value;
   const btn = document.getElementById("btn-register-submit");
 
-  if (!nama.trim() || !sekolah.trim() || !email.trim() || !password) {
-    setAuthAlert("Semua kolom wajib diisi.");
+  if (!nama.trim() || !sekolah || !email.trim() || !password) {
+    setAuthAlert("Semua kolom wajib diisi (termasuk Asal Sekolah).");
     return;
   }
   if (password !== confirmPw) {
@@ -266,6 +279,7 @@ document.getElementById("form-register")?.addEventListener("submit", async (e) =
     await registerMember({ nama, sekolah, email, password });
     showToast("Pendaftaran berhasil! Selamat datang di ROSKO.", "success");
     e.target.reset();
+    registerSchoolField.reset();
   } catch (err) {
     console.error("[ROSKO] Error pendaftaran:", err);
     showScreen("auth");
@@ -307,8 +321,15 @@ document.getElementById("form-complete-profile")?.addEventListener("submit", asy
   alertEl.classList.add("hidden");
 
   const nama = document.getElementById("complete-nama").value;
-  const sekolah = document.getElementById("complete-sekolah").value;
+  const sekolah = completeSchoolField.getValue();
   const btn = document.getElementById("btn-complete-submit");
+
+  if (!sekolah || sekolah.length < 2) {
+    alertEl.className = "alert alert-error";
+    alertEl.textContent = "Pilih atau ketik asal sekolah terlebih dahulu.";
+    alertEl.classList.remove("hidden");
+    return;
+  }
 
   btn.disabled = true;
   btn.textContent = "Menyimpan...";
@@ -425,9 +446,8 @@ subscribeAuthState(async (authState) => {
       state.user = authState.user;
       state.profile = null;
       const nameInput = document.getElementById("complete-nama");
-      const schoolInput = document.getElementById("complete-sekolah");
       if (nameInput) nameInput.value = authState.user?.displayName || "";
-      if (schoolInput) schoolInput.value = "";
+      completeSchoolField.reset();
       showScreen("complete");
       break;
     }

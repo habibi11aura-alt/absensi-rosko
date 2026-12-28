@@ -19,7 +19,7 @@ import {
   getTodayIsoDate
 } from "./data.js";
 import { translateAuthError } from "./auth.js";
-import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript } from "./ui.js";
+import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript, bindSchoolField } from "./ui.js";
 
 // Penyimpan timer QR 60 detik, listener kehadiran live, & pilihan pertemuan terakhir admin
 let qrCountdownTimer = null;
@@ -1258,18 +1258,36 @@ export async function renderAdminAnggotaView(container, profile) {
                 <div class="input-wrap"><input id="eu-nama" type="text" value="${escapeHtml(u.nama)}" required /></div>
               </div>
               <div class="form-group">
-                <label for="eu-sekolah">Asal Sekolah</label>
-                <div class="input-wrap"><input id="eu-sekolah" type="text" value="${escapeHtml(u.sekolah || "")}" required /></div>
+                <label for="eu-sekolah-select">Asal Sekolah</label>
+                <div class="input-wrap">
+                  <select id="eu-sekolah-select" class="form-select" required></select>
+                </div>
+                <div id="eu-sekolah-custom-wrap" class="school-custom-wrap hidden">
+                  <div class="input-wrap">
+                    <input id="eu-sekolah-custom" type="text" placeholder="Ketik nama sekolah" />
+                  </div>
+                </div>
               </div>
               <button type="submit" id="btn-eu-save" class="btn btn-primary btn-block">Simpan</button>
             </form>
           `
         });
 
+        const adminEditSchoolField = bindSchoolField({
+          selectId: "eu-sekolah-select",
+          customWrapId: "eu-sekolah-custom-wrap",
+          customInputId: "eu-sekolah-custom",
+          initialValue: u.sekolah || ""
+        });
+
         document.getElementById("form-admin-edit-user")?.addEventListener("submit", async (e) => {
           e.preventDefault();
           const nama = document.getElementById("eu-nama").value;
-          const sekolah = document.getElementById("eu-sekolah").value;
+          const sekolah = adminEditSchoolField.getValue();
+          if (sekolah.length < 2) {
+            showToast("Pilih atau ketik asal sekolah terlebih dahulu.", "error");
+            return;
+          }
           try {
             await adminUpdateUser(u.uid, { nama, sekolah });
             closeModal();

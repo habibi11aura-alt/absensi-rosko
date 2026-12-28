@@ -45,6 +45,130 @@ export function getInitials(name) {
 }
 
 // =====================================================================
+// DAFTAR BAKU SEKOLAH KOTA SEMARANG (SMA / SMK / MA) + OPSI LAINNYA
+// =====================================================================
+export const SCHOOL_OTHER_VALUE = "__OTHER__";
+
+export const SEMARANG_SCHOOL_GROUPS = [
+  {
+    label: "SMA Negeri Kota Semarang",
+    items: Array.from({ length: 16 }, (_, i) => `SMAN ${i + 1} Semarang`)
+  },
+  {
+    label: "SMK Negeri Kota Semarang",
+    items: [
+      ...Array.from({ length: 11 }, (_, i) => `SMKN ${i + 1} Semarang`),
+      "SMKN Jawa Tengah"
+    ]
+  },
+  {
+    label: "Madrasah Aliyah Negeri (MAN)",
+    items: ["MAN 1 Kota Semarang", "MAN 2 Kota Semarang"]
+  },
+  {
+    label: "SMA / SMK / MA Swasta Semarang",
+    items: [
+      "SMA Islam Sultan Agung 1 Semarang",
+      "SMA Islam Sultan Agung 3 Semarang",
+      "SMA Islam Hidayatullah Semarang",
+      "SMA Kesatrian 1 Semarang",
+      "SMA Kesatrian 2 Semarang",
+      "SMA Muhammadiyah 1 Semarang",
+      "SMA Nasima Semarang",
+      "SMA Teuku Umar Semarang",
+      "SMA Institut Indonesia Semarang",
+      "SMK Muhammadiyah 1 Semarang",
+      "SMK Hidayah Semarang",
+      "MA Al-Asror Semarang",
+      "MA Al-Khoiriyyah Semarang",
+      "MA Nurul Huda Semarang"
+    ]
+  }
+];
+
+const ALL_KNOWN_SCHOOLS = new Set(SEMARANG_SCHOOL_GROUPS.flatMap((g) => g.items));
+
+/**
+ * Mengembalikan HTML <option> lengkap untuk dropdown sekolah + "Lainnya".
+ */
+export function buildSchoolOptionsHtml(currentValue = "") {
+  const clean = String(currentValue || "").trim();
+  const isEmptyOrPlaceholder = !clean || clean.toLowerCase() === "belum diisi";
+  const isKnown = !isEmptyOrPlaceholder && ALL_KNOWN_SCHOOLS.has(clean);
+  const isCustom = !isEmptyOrPlaceholder && !isKnown;
+
+  const groupsHtml = SEMARANG_SCHOOL_GROUPS.map(
+    (g) => `
+      <optgroup label="${escapeHtml(g.label)}">
+        ${g.items
+          .map(
+            (name) =>
+              `<option value="${escapeHtml(name)}" ${clean === name ? "selected" : ""}>${escapeHtml(name)}</option>`
+          )
+          .join("")}
+      </optgroup>
+    `
+  ).join("");
+
+  return `
+    <option value="" ${isEmptyOrPlaceholder ? "selected" : ""}>-- Pilih Asal Sekolah --</option>
+    ${groupsHtml}
+    <option value="${SCHOOL_OTHER_VALUE}" ${isCustom ? "selected" : ""}>Lainnya (Ketik Nama Sekolah)</option>
+  `;
+}
+
+/**
+ * Menghubungkan dropdown sekolah dengan kotak ketik manual "Lainnya".
+ * Mengembalikan helper { getValue(), reset() }.
+ */
+export function bindSchoolField({ selectId, customWrapId, customInputId, initialValue = "" }) {
+  const sel = document.getElementById(selectId);
+  const wrap = document.getElementById(customWrapId);
+  const input = document.getElementById(customInputId);
+  if (!sel || !wrap || !input) {
+    return { getValue: () => "", reset: () => {} };
+  }
+
+  const cleanInit = String(initialValue || "").trim();
+  const isEmptyOrPlaceholder = !cleanInit || cleanInit.toLowerCase() === "belum diisi";
+  const isCustomInit = !isEmptyOrPlaceholder && !ALL_KNOWN_SCHOOLS.has(cleanInit);
+
+  sel.innerHTML = buildSchoolOptionsHtml(cleanInit);
+  input.value = isCustomInit ? cleanInit : "";
+
+  const syncVisibility = () => {
+    const showCustom = sel.value === SCHOOL_OTHER_VALUE;
+    wrap.classList.toggle("hidden", !showCustom);
+    input.required = showCustom;
+    if (showCustom) {
+      input.focus();
+    }
+  };
+
+  // Sinkronisasi awal tanpa mencuri fokus
+  const showCustomStart = sel.value === SCHOOL_OTHER_VALUE;
+  wrap.classList.toggle("hidden", !showCustomStart);
+  input.required = showCustomStart;
+
+  sel.addEventListener("change", syncVisibility);
+
+  return {
+    getValue() {
+      if (sel.value === SCHOOL_OTHER_VALUE) {
+        return input.value.trim().replace(/\s+/g, " ");
+      }
+      return sel.value.trim();
+    },
+    reset() {
+      sel.value = "";
+      input.value = "";
+      wrap.classList.add("hidden");
+      input.required = false;
+    }
+  };
+}
+
+// =====================================================================
 // LAZY LOADER SCRIPT EKSTERNAL (AGAR LOADING AWAL DI HP SUPER CEPAT)
 // =====================================================================
 const loadedScriptPromises = new Map();

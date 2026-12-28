@@ -203,7 +203,7 @@
             </div>
 
             <div class="form-group">
-              <label for="reg-sekolah">Asal Sekolah</label>
+              <label for="reg-sekolah-select">Asal Sekolah</label>
               <div class="input-wrap">
                 <span class="input-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -211,12 +211,16 @@
                     <path d="M6 11v6c0 1.5 2.7 3 6 3s6-1.5 6-3v-6" />
                   </svg>
                 </span>
-                <input
-                  id="reg-sekolah"
-                  type="text"
-                  placeholder="Contoh: SMAN 1 Kota"
-                  required
-                />
+                <select id="reg-sekolah-select" class="form-select" required></select>
+              </div>
+              <div id="reg-sekolah-custom-wrap" class="school-custom-wrap hidden">
+                <div class="input-wrap">
+                  <input
+                    id="reg-sekolah-custom"
+                    type="text"
+                    placeholder="Ketik nama sekolah (contoh: SMA ... Semarang)"
+                  />
+                </div>
               </div>
             </div>
 
@@ -396,9 +400,18 @@
             </div>
           </div>
           <div class="form-group">
-            <label for="complete-sekolah">Asal Sekolah</label>
+            <label for="complete-sekolah-select">Asal Sekolah</label>
             <div class="input-wrap">
-              <input id="complete-sekolah" type="text" placeholder="Contoh: SMAN 1 Kota" required />
+              <select id="complete-sekolah-select" class="form-select" required></select>
+            </div>
+            <div id="complete-sekolah-custom-wrap" class="school-custom-wrap hidden">
+              <div class="input-wrap">
+                <input
+                  id="complete-sekolah-custom"
+                  type="text"
+                  placeholder="Ketik nama sekolah (contoh: SMA ... Semarang)"
+                />
+              </div>
             </div>
           </div>
           <button type="submit" id="btn-complete-submit" class="btn btn-primary btn-block">

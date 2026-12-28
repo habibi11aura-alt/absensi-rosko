@@ -13,7 +13,7 @@ import {
   formatNamaBulan
 } from "./data.js";
 import { updateOwnProfile, logoutUser, translateAuthError } from "./auth.js";
-import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript } from "./ui.js";
+import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript, bindSchoolField } from "./ui.js";
 
 // Penyimpan resource kamera/scanner & listener real-time agar bersih saat pindah halaman
 let activeCameraStream = null;
@@ -207,9 +207,18 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
             </div>
           </div>
           <div class="form-group">
-            <label for="quick-sekolah">Asal Sekolah</label>
+            <label for="quick-sekolah-select">Asal Sekolah</label>
             <div class="input-wrap">
-              <input id="quick-sekolah" type="text" placeholder="Contoh: SMAN 1 Kota" required autofocus />
+              <select id="quick-sekolah-select" class="form-select" required></select>
+            </div>
+            <div id="quick-sekolah-custom-wrap" class="school-custom-wrap hidden">
+              <div class="input-wrap">
+                <input
+                  id="quick-sekolah-custom"
+                  type="text"
+                  placeholder="Ketik nama sekolah (contoh: SMA ... Semarang)"
+                />
+              </div>
             </div>
           </div>
           <button type="submit" id="btn-quick-school" class="btn btn-primary btn-block">
@@ -219,10 +228,17 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
       </div>
     `;
 
+    const quickSchoolField = bindSchoolField({
+      selectId: "quick-sekolah-select",
+      customWrapId: "quick-sekolah-custom-wrap",
+      customInputId: "quick-sekolah-custom",
+      initialValue: ""
+    });
+
     document.getElementById("form-quick-school")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const nama = document.getElementById("quick-nama").value.trim();
-      const sekolah = document.getElementById("quick-sekolah").value.trim();
+      const sekolah = quickSchoolField.getValue();
       const btn = document.getElementById("btn-quick-school");
       const alertEl = document.getElementById("quick-school-alert");
 
@@ -240,7 +256,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
         return;
       }
       if (sekolah.length < 2) {
-        showErr("Asal sekolah minimal 2 huruf.");
+        showErr("Pilih atau ketik asal sekolah terlebih dahulu.");
         return;
       }
 
@@ -1055,15 +1071,18 @@ export async function renderProfilView(container, profile) {
           </div>
         </div>
         <div class="form-group">
-          <label for="prof-sekolah">Asal Sekolah</label>
+          <label for="prof-sekolah-select">Asal Sekolah</label>
           <div class="input-wrap">
-            <input
-              id="prof-sekolah"
-              type="text"
-              value="${profile.sekolah === "Belum diisi" ? "" : escapeHtml(profile.sekolah)}"
-              placeholder="Contoh: SMAN 1 Kota"
-              required
-            />
+            <select id="prof-sekolah-select" class="form-select" required></select>
+          </div>
+          <div id="prof-sekolah-custom-wrap" class="school-custom-wrap hidden">
+            <div class="input-wrap">
+              <input
+                id="prof-sekolah-custom"
+                type="text"
+                placeholder="Ketik nama sekolah (contoh: SMA ... Semarang)"
+              />
+            </div>
           </div>
         </div>
         <div class="form-group">
@@ -1083,11 +1102,22 @@ export async function renderProfilView(container, profile) {
     </div>
   `;
 
+  const profSchoolField = bindSchoolField({
+    selectId: "prof-sekolah-select",
+    customWrapId: "prof-sekolah-custom-wrap",
+    customInputId: "prof-sekolah-custom",
+    initialValue: profile.sekolah
+  });
+
   document.getElementById("form-edit-profile")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const nama = document.getElementById("prof-nama").value;
-    const sekolah = document.getElementById("prof-sekolah").value;
+    const sekolah = profSchoolField.getValue();
     const btn = document.getElementById("btn-save-profile");
+    if (sekolah.length < 2) {
+      showToast("Pilih atau ketik asal sekolah terlebih dahulu.", "error");
+      return;
+    }
     btn.disabled = true;
     btn.textContent = "Menyimpan...";
     try {
