@@ -1,0 +1,26 @@
+{
+  "name": "Absensi ROSKO — PC. Kota Semarang",
+  "short_name": "Absensi ROSKO",
+  "description": "Aplikasi presensi digital Rohis Indonesia PC. Kota Semarang",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f7f6",
+  "theme_color": "#0f6b47",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -97,6 +97,40 @@ function initInAppBrowserNotice() {
 initInAppBrowserNotice();
 
 // =====================================================================
+// REGISTRASI PWA SERVICE WORKER & PENANGKAP PROMPT INSTALL ANDROID
+// =====================================================================
+let deferredInstallPrompt = null;
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  window.roskoCanInstall = true;
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  window.roskoCanInstall = false;
+  showToast("Aplikasi Absensi ROSKO terpasang di HP kamu!", "success");
+});
+
+window.roskoPromptInstall = async () => {
+  if (!deferredInstallPrompt) return false;
+  deferredInstallPrompt.prompt();
+  const { outcome } = await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  window.roskoCanInstall = false;
+  return outcome === "accepted";
+};
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Abaikan jika browser tidak mengizinkan Service Worker
+    });
+  });
+}
+
+// =====================================================================
 // STATE & LAYAR UTAMA
 // =====================================================================
 const state = {

@@ -1123,11 +1123,27 @@ export async function renderProfilView(container, profile) {
         </button>
       </form>
 
+      ${
+        window.roskoCanInstall
+          ? `<button type="button" id="btn-install-pwa" class="btn btn-secondary btn-block" style="margin-bottom: 10px;">
+              Pasang Aplikasi ke Layar Utama HP
+            </button>`
+          : ""
+      }
+
       <button type="button" id="btn-profile-logout" class="btn btn-outline-danger btn-block">
         Keluar dari Akun
       </button>
     </div>
   `;
+
+  document.getElementById("btn-install-pwa")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const accepted = await window.roskoPromptInstall?.();
+    if (accepted) {
+      btn.remove();
+    }
+  });
 
   const profSchoolField = bindSchoolField({
     selectId: "prof-sekolah-select",
