@@ -23,7 +23,7 @@ import {
   getTodayIsoDate
 } from "./data.js";
 import { translateAuthError } from "./auth.js";
-import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript, bindSchoolField } from "./ui.js";
+import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript, bindSchoolField, bindDivisiField } from "./ui.js";
 
 // Penyimpan timer QR, timer tutup otomatis, listener kehadiran live, & pilihan pertemuan terakhir admin
 let qrCountdownTimer = null;
@@ -195,7 +195,7 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
         return false;
       }
       if (q) {
-        const hay = `${member.nama || ""} ${member.sekolah || ""}`.toLowerCase();
+        const hay = `${member.nama || ""} ${member.sekolah || ""} ${member.divisi || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -298,6 +298,10 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
               <div class="member-info">
                 <div class="member-name">${escapeHtml(member.nama)}</div>
                 <div class="member-meta">${escapeHtml(member.sekolah || "-")}${
+                  member.divisi && member.divisi !== "Belum diisi"
+                    ? ` • ${escapeHtml(member.divisi)}`
+                    : ""
+                }${
                   member.role === "admin" ? " • Admin" : ""
                 }${
                   effectiveStatus === "H" && rec?.createdAt
@@ -386,7 +390,7 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
             <input
               id="search-member-input"
               type="search"
-              placeholder="Cari nama anggota atau sekolah..."
+              placeholder="Cari nama, sekolah, atau divisi..."
               value="${escapeHtml(searchQuery)}"
             />
           </div>
@@ -1255,7 +1259,7 @@ export async function renderAdminAnggotaView(container, profile) {
     const q = search.trim().toLowerCase();
     const filtered = users.filter((u) => {
       if (!q) return true;
-      return `${u.nama || ""} ${u.sekolah || ""} ${u.email || ""}`.toLowerCase().includes(q);
+      return `${u.nama || ""} ${u.sekolah || ""} ${u.divisi || ""} ${u.email || ""}`.toLowerCase().includes(q);
     });
 
     const totalAdmin = users.filter((u) => u.role === "admin").length;
@@ -1276,7 +1280,11 @@ export async function renderAdminAnggotaView(container, profile) {
                   ${escapeHtml(u.nama)}
                   ${isSelf ? `<span class="self-tag">(Kamu)</span>` : ""}
                 </div>
-                <div class="member-meta">${escapeHtml(u.sekolah || "-")} • ${escapeHtml(u.email || "-")}</div>
+                <div class="member-meta">${escapeHtml(u.sekolah || "-")}${
+                  u.divisi && u.divisi !== "Belum diisi"
+                    ? ` • ${escapeHtml(u.divisi)}`
+                    : ""
+                } • ${escapeHtml(u.email || "-")}</div>
                 <div style="margin-top: 5px; display:flex; gap:6px; flex-wrap:wrap;">
                   <span class="role-badge ${isAdminUser ? "role-admin" : "role-anggota"}">
                     ${isAdminUser ? "Admin" : "Anggota"}
@@ -1375,6 +1383,12 @@ export async function renderAdminAnggotaView(container, profile) {
                   </div>
                 </div>
               </div>
+              <div class="form-group">
+                <label for="eu-divisi-select">Divisi</label>
+                <div class="input-wrap">
+                  <select id="eu-divisi-select" class="form-select" required></select>
+                </div>
+              </div>
               <button type="submit" id="btn-eu-save" class="btn btn-primary btn-block">Simpan</button>
             </form>
           `
@@ -1386,17 +1400,26 @@ export async function renderAdminAnggotaView(container, profile) {
           customInputId: "eu-sekolah-custom",
           initialValue: u.sekolah || ""
         });
+        const adminEditDivisiField = bindDivisiField({
+          selectId: "eu-divisi-select",
+          initialValue: u.divisi || ""
+        });
 
         document.getElementById("form-admin-edit-user")?.addEventListener("submit", async (e) => {
           e.preventDefault();
           const nama = document.getElementById("eu-nama").value;
           const sekolah = adminEditSchoolField.getValue();
+          const divisi = adminEditDivisiField.getValue();
           if (sekolah.length < 2) {
             showToast("Pilih atau ketik asal sekolah terlebih dahulu.", "error");
             return;
           }
+          if (!divisi) {
+            showToast("Pilih divisi terlebih dahulu.", "error");
+            return;
+          }
           try {
-            await adminUpdateUser(u.uid, { nama, sekolah });
+            await adminUpdateUser(u.uid, { nama, sekolah, divisi });
             closeModal();
             showToast("Data anggota diperbarui.", "success");
             await refresh();
@@ -1546,6 +1569,7 @@ export async function renderAdminRekapView(container) {
             pertemuan: c.meeting.judul,
             nama: row.member.nama,
             sekolah: row.member.sekolah || "-",
+            divisi: row.member.divisi && row.member.divisi !== "Belum diisi" ? row.member.divisi : "-",
             status: c.status === "I" ? "Izin" : "Sakit",
             keterangan: c.keterangan || "-"
           });
@@ -1598,6 +1622,7 @@ export async function renderAdminRekapView(container) {
           <td class="col-center col-sticky-no">${row.no}</td>
           <td class="col-sticky-name">${escapeHtml(row.member.nama)}</td>
           <td>${escapeHtml(row.member.sekolah || "-")}</td>
+          <td>${escapeHtml(row.member.divisi && row.member.divisi !== "Belum diisi" ? row.member.divisi : "-")}</td>
           ${row.cells
             .map((c) => {
               const cls =
@@ -1696,6 +1721,7 @@ export async function renderAdminRekapView(container) {
                     <th class="col-center col-sticky-no">No</th>
                     <th class="col-sticky-name">Nama</th>
                     <th>Sekolah</th>
+                    <th>Divisi</th>
                     ${headerDatesHtml}
                     <th class="col-center">H</th>
                     <th class="col-center">I</th>
@@ -1709,7 +1735,7 @@ export async function renderAdminRekapView(container) {
                 </tbody>
                 <tfoot>
                   <tr class="rekap-total-row">
-                    <td colspan="${3 + monthMeetings.length}" class="col-bold-dark">Total / Rata-rata Bulan Ini</td>
+                    <td colspan="${4 + monthMeetings.length}" class="col-bold-dark">Total / Rata-rata Bulan Ini</td>
                     <td class="col-center col-bold">${grandH}</td>
                     <td class="col-center">${grandI}</td>
                     <td class="col-center">${grandS}</td>
@@ -1848,7 +1874,7 @@ async function exportRekapToExcel({
 
     // ===================== SHEET 1: REKAP ABSENSI =====================
     const ws1 = wb.addWorksheet("Rekap Absensi", {
-      views: [{ state: "frozen", xSplit: 3, ySplit: 4 }],
+      views: [{ state: "frozen", xSplit: 4, ySplit: 4 }],
       pageSetup: {
         orientation: "landscape",
         paperSize: 9,
@@ -1858,7 +1884,7 @@ async function exportRekapToExcel({
       }
     });
 
-    const totalCols = 3 + monthMeetings.length + 5;
+    const totalCols = 4 + monthMeetings.length + 5;
 
     // Baris 1: Banner Judul
     ws1.mergeCells(1, 1, 1, totalCols);
@@ -1890,6 +1916,7 @@ async function exportRekapToExcel({
       "No",
       "Nama Lengkap",
       "Asal Sekolah",
+      "Divisi",
       ...monthMeetings.map((m) => `${formatTanggalKolom(m.tanggal)}\n${m.judul}`),
       "H",
       "I",
@@ -1913,11 +1940,14 @@ async function exportRekapToExcel({
       const excelRow = ws1.getRow(5 + idx);
       const isAlt = idx % 2 === 1;
       const baseFill = isAlt ? "FFF8FAFC" : "FFFFFFFF";
+      const divisiText =
+        row.member.divisi && row.member.divisi !== "Belum diisi" ? row.member.divisi : "-";
 
       const values = [
         row.no,
         row.member.nama,
         row.member.sekolah || "-",
+        divisiText,
         ...row.cells.map((c) => c.status),
         row.countH,
         row.countI,
@@ -1935,10 +1965,10 @@ async function exportRekapToExcel({
 
         if (colIdx === 0) {
           cell.alignment = { vertical: "middle", horizontal: "center" };
-        } else if (colIdx === 1 || colIdx === 2) {
+        } else if (colIdx === 1 || colIdx === 2 || colIdx === 3) {
           cell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
           if (colIdx === 1) cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F172A" } };
-        } else if (colIdx >= 3 && colIdx < 3 + monthMeetings.length) {
+        } else if (colIdx >= 4 && colIdx < 4 + monthMeetings.length) {
           // Kolom tanggal H/I/S/A berwarna
           const st = statusStyleMap[val] || statusStyleMap["-"];
           cell.alignment = { vertical: "middle", horizontal: "center" };
@@ -1954,7 +1984,7 @@ async function exportRekapToExcel({
         } else {
           // Kolom jumlah H / I / S / A
           cell.alignment = { vertical: "middle", horizontal: "center" };
-          if (colIdx === 3 + monthMeetings.length) {
+          if (colIdx === 4 + monthMeetings.length) {
             cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF065F46" } };
           }
         }
@@ -1965,7 +1995,7 @@ async function exportRekapToExcel({
 
     // Baris Total / Rata-rata
     const totalRowIdx = 5 + matrixRows.length;
-    ws1.mergeCells(totalRowIdx, 1, totalRowIdx, 3 + monthMeetings.length);
+    ws1.mergeCells(totalRowIdx, 1, totalRowIdx, 4 + monthMeetings.length);
     const totalRow = ws1.getRow(totalRowIdx);
     const totalLabel = totalRow.getCell(1);
     totalLabel.value = "TOTAL / RATA-RATA BULAN INI";
@@ -1979,7 +2009,7 @@ async function exportRekapToExcel({
       avgPct / 100
     ];
     summaryNums.forEach((v, i) => {
-      const c = totalRow.getCell(3 + monthMeetings.length + 1 + i);
+      const c = totalRow.getCell(4 + monthMeetings.length + 1 + i);
       c.value = v;
       c.alignment = { vertical: "middle", horizontal: "center" };
       if (i === 4) c.numFmt = "0%";
@@ -2004,14 +2034,15 @@ async function exportRekapToExcel({
     ws1.getColumn(1).width = 6;
     ws1.getColumn(2).width = Math.max(24, ...matrixRows.map((r) => (r.member.nama || "").length + 4));
     ws1.getColumn(3).width = Math.max(20, ...matrixRows.map((r) => (r.member.sekolah || "").length + 4));
+    ws1.getColumn(4).width = Math.max(18, ...matrixRows.map((r) => (r.member.divisi || "").length + 4));
     for (let i = 0; i < monthMeetings.length; i++) {
-      ws1.getColumn(4 + i).width = 13;
+      ws1.getColumn(5 + i).width = 13;
     }
-    ws1.getColumn(4 + monthMeetings.length).width = 7;
     ws1.getColumn(5 + monthMeetings.length).width = 7;
     ws1.getColumn(6 + monthMeetings.length).width = 7;
     ws1.getColumn(7 + monthMeetings.length).width = 7;
-    ws1.getColumn(8 + monthMeetings.length).width = 11;
+    ws1.getColumn(8 + monthMeetings.length).width = 7;
+    ws1.getColumn(9 + monthMeetings.length).width = 11;
 
     // ===================== SHEET 2: KETERANGAN IZIN & SAKIT =====================
     const ws2 = wb.addWorksheet("Keterangan Izin & Sakit", {
@@ -2019,7 +2050,7 @@ async function exportRekapToExcel({
       pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
     });
 
-    ws2.mergeCells(1, 1, 1, 7);
+    ws2.mergeCells(1, 1, 1, 8);
     const s2Title = ws2.getCell(1, 1);
     s2Title.value = `CATATAN KETERANGAN IZIN & SAKIT — ${bulanJudul}`;
     s2Title.font = { name: "Calibri", size: 12, bold: true, color: { argb: "FFFFFFFF" } };
@@ -2029,7 +2060,7 @@ async function exportRekapToExcel({
     ws2.getRow(2).height = 8;
 
     const s2Header = ws2.getRow(3);
-    ["No", "Tanggal", "Pertemuan", "Nama Lengkap", "Asal Sekolah", "Status", "Keterangan (Ke mana / Sakit apa)"].forEach(
+    ["No", "Tanggal", "Pertemuan", "Nama Lengkap", "Asal Sekolah", "Divisi", "Status", "Keterangan (Ke mana / Sakit apa)"].forEach(
       (h, i) => {
         const c = s2Header.getCell(i + 1);
         c.value = h;
@@ -2042,7 +2073,7 @@ async function exportRekapToExcel({
     s2Header.height = 24;
 
     if (notesList.length === 0) {
-      ws2.mergeCells(4, 1, 4, 7);
+      ws2.mergeCells(4, 1, 4, 8);
       const emptyC = ws2.getCell(4, 1);
       emptyC.value = "Tidak ada catatan izin atau sakit pada bulan ini.";
       emptyC.alignment = { vertical: "middle", horizontal: "center" };
@@ -2051,7 +2082,7 @@ async function exportRekapToExcel({
     } else {
       notesList.forEach((n, idx) => {
         const r = ws2.getRow(4 + idx);
-        const vals = [idx + 1, formatTanggalPendek(n.tanggal), n.pertemuan, n.nama, n.sekolah, n.status, n.keterangan];
+        const vals = [idx + 1, formatTanggalPendek(n.tanggal), n.pertemuan, n.nama, n.sekolah, n.divisi || "-", n.status, n.keterangan];
         vals.forEach((v, i) => {
           const c = r.getCell(i + 1);
           c.value = v;
@@ -2059,10 +2090,10 @@ async function exportRekapToExcel({
           c.font = { name: "Calibri", size: 10, color: { argb: "FF0F172A" } };
           c.alignment = {
             vertical: "middle",
-            horizontal: i === 0 || i === 5 ? "center" : "left",
-            wrapText: i === 6
+            horizontal: i === 0 || i === 6 ? "center" : "left",
+            wrapText: i === 7
           };
-          if (i === 5) {
+          if (i === 6) {
             const isIzin = v === "Izin";
             c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: isIzin ? "FFDBEAFE" : "FFFEF3C7" } };
             c.font = { name: "Calibri", size: 10, bold: true, color: { argb: isIzin ? "FF1E40AF" : "FF92400E" } };
@@ -2078,8 +2109,9 @@ async function exportRekapToExcel({
       { width: 22 },
       { width: 24 },
       { width: 22 },
+      { width: 22 },
       { width: 11 },
-      { width: 40 }
+      { width: 38 }
     ];
 
     // ===================== SHEET 3: DAFTAR PERTEMUAN =====================

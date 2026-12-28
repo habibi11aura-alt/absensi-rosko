@@ -169,6 +169,46 @@ export function bindSchoolField({ selectId, customWrapId, customInputId, initial
 }
 
 // =====================================================================
+// DAFTAR DIVISI ROSKO PC. KOTA SEMARANG
+// =====================================================================
+export const ROSKO_DIVISI_LIST = [
+  "BPH",
+  "Kaderisasi",
+  "Humas",
+  "Media Iptek dan Jurnalistik",
+  "Sapras dan Evaluasi",
+  "Dakwah dan Dai",
+  "Enterpreneur"
+];
+
+export function buildDivisiOptionsHtml(currentValue = "") {
+  const clean = String(currentValue || "").trim();
+  const isEmpty = !clean || clean.toLowerCase() === "belum diisi";
+  return `
+    <option value="" ${isEmpty ? "selected" : ""}>-- Pilih Divisi --</option>
+    ${ROSKO_DIVISI_LIST.map(
+      (d) => `<option value="${escapeHtml(d)}" ${clean === d ? "selected" : ""}>${escapeHtml(d)}</option>`
+    ).join("")}
+  `;
+}
+
+export function bindDivisiField({ selectId, initialValue = "" }) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return { getValue: () => "", reset: () => {} };
+
+  sel.innerHTML = buildDivisiOptionsHtml(initialValue);
+
+  return {
+    getValue() {
+      return sel.value.trim();
+    },
+    reset() {
+      sel.value = "";
+    }
+  };
+}
+
+// =====================================================================
 // LAZY LOADER SCRIPT EKSTERNAL (AGAR LOADING AWAL DI HP SUPER CEPAT)
 // =====================================================================
 const loadedScriptPromises = new Map();

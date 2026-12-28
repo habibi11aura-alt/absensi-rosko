@@ -87,6 +87,7 @@ function normalizeProfile(user, data) {
     uid: user.uid,
     nama: data.nama || "Pengguna",
     sekolah: data.sekolah || "-",
+    divisi: data.divisi || "",
     email: data.email || user.email,
     role: data.role === "admin" ? "admin" : "anggota",
     aktif: data.aktif !== false
@@ -121,6 +122,7 @@ export async function loginWithGoogle() {
       profileData = {
         nama: safeNama,
         sekolah: "Belum diisi",
+        divisi: "Belum diisi",
         email: user.email,
         role: "anggota",
         aktif: true
@@ -147,10 +149,11 @@ export async function loginWithGoogle() {
  * Daftar akun baru.
  * KEAMANAN: Tidak menerima pilihan role. Semua akun baru otomatis role = "anggota".
  */
-export async function registerMember({ nama, sekolah, email, password }) {
+export async function registerMember({ nama, sekolah, divisi, email, password }) {
   ensureConfigured();
   const cleanNama = nama.trim();
   const cleanSekolah = sekolah.trim();
+  const cleanDivisi = String(divisi || "").trim();
   const cleanEmail = email.trim().toLowerCase();
 
   if (cleanNama.length < 2) {
@@ -158,6 +161,9 @@ export async function registerMember({ nama, sekolah, email, password }) {
   }
   if (cleanSekolah.length < 2) {
     throw new Error("Asal sekolah minimal 2 huruf.");
+  }
+  if (cleanDivisi.length < 2) {
+    throw new Error("Pilih divisi terlebih dahulu.");
   }
   if (password.length < 6) {
     throw new Error("Kata sandi minimal 6 karakter.");
@@ -171,6 +177,7 @@ export async function registerMember({ nama, sekolah, email, password }) {
     const profileData = {
       nama: cleanNama,
       sekolah: cleanSekolah,
+      divisi: cleanDivisi,
       email: user.email,
       role: "anggota",
       aktif: true
@@ -195,19 +202,22 @@ export async function registerMember({ nama, sekolah, email, password }) {
  * tetapi belum punya dokumen di koleksi Firestore "users".
  * Role tetap dikunci ke "anggota".
  */
-export async function completeUserProfile({ nama, sekolah }) {
+export async function completeUserProfile({ nama, sekolah, divisi }) {
   ensureConfigured();
   const user = auth.currentUser;
   if (!user) throw new Error("Kamu belum login.");
 
   const cleanNama = nama.trim();
   const cleanSekolah = sekolah.trim();
+  const cleanDivisi = String(divisi || "").trim();
   if (cleanNama.length < 2) throw new Error("Nama lengkap minimal 2 huruf.");
   if (cleanSekolah.length < 2) throw new Error("Asal sekolah minimal 2 huruf.");
+  if (cleanDivisi.length < 2) throw new Error("Pilih divisi terlebih dahulu.");
 
   await setDoc(doc(db, "users", user.uid), {
     nama: cleanNama,
     sekolah: cleanSekolah,
+    divisi: cleanDivisi,
     email: user.email,
     role: "anggota",
     aktif: true,
@@ -217,22 +227,25 @@ export async function completeUserProfile({ nama, sekolah }) {
 }
 
 /**
- * Memperbarui nama & sekolah milik sendiri.
+ * Memperbarui nama, sekolah & divisi milik sendiri.
  * TIDAK menyentuh field role, email, atau aktif (dibatasi juga oleh Firestore Rules).
  */
-export async function updateOwnProfile({ nama, sekolah }) {
+export async function updateOwnProfile({ nama, sekolah, divisi }) {
   ensureConfigured();
   const user = auth.currentUser;
   if (!user) throw new Error("Kamu belum login.");
 
   const cleanNama = nama.trim();
   const cleanSekolah = sekolah.trim();
+  const cleanDivisi = String(divisi || "").trim();
   if (cleanNama.length < 2) throw new Error("Nama lengkap minimal 2 huruf.");
   if (cleanSekolah.length < 2) throw new Error("Asal sekolah minimal 2 huruf.");
+  if (cleanDivisi.length < 2) throw new Error("Pilih divisi terlebih dahulu.");
 
   await updateDoc(doc(db, "users", user.uid), {
     nama: cleanNama,
     sekolah: cleanSekolah,
+    divisi: cleanDivisi,
     updatedAt: serverTimestamp()
   });
 }

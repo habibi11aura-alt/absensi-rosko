@@ -9,7 +9,7 @@ import {
   subscribeAuthState,
   translateAuthError
 } from "./auth.js";
-import { renderNavigation, showToast, bindSchoolField } from "./ui.js";
+import { renderNavigation, showToast, bindSchoolField, bindDivisiField } from "./ui.js";
 import {
   renderPresensiView,
   renderRiwayatView,
@@ -273,17 +273,23 @@ document.getElementById("btn-google-register")?.addEventListener("click", (e) =>
   handleGoogleAuth(e.currentTarget);
 });
 
-// Inisialisasi dropdown sekolah pada Form Daftar & Form Lengkapi Profil
+// Inisialisasi dropdown sekolah & divisi pada Form Daftar & Form Lengkapi Profil
 const registerSchoolField = bindSchoolField({
   selectId: "reg-sekolah-select",
   customWrapId: "reg-sekolah-custom-wrap",
   customInputId: "reg-sekolah-custom"
+});
+const registerDivisiField = bindDivisiField({
+  selectId: "reg-divisi-select"
 });
 
 const completeSchoolField = bindSchoolField({
   selectId: "complete-sekolah-select",
   customWrapId: "complete-sekolah-custom-wrap",
   customInputId: "complete-sekolah-custom"
+});
+const completeDivisiField = bindDivisiField({
+  selectId: "complete-divisi-select"
 });
 
 // Form Daftar Anggota
@@ -293,13 +299,14 @@ document.getElementById("form-register")?.addEventListener("submit", async (e) =
 
   const nama = document.getElementById("reg-nama").value;
   const sekolah = registerSchoolField.getValue();
+  const divisi = registerDivisiField.getValue();
   const email = document.getElementById("reg-email").value;
   const password = document.getElementById("reg-password").value;
   const confirmPw = document.getElementById("reg-password-confirm").value;
   const btn = document.getElementById("btn-register-submit");
 
-  if (!nama.trim() || !sekolah || !email.trim() || !password) {
-    setAuthAlert("Semua kolom wajib diisi (termasuk Asal Sekolah).");
+  if (!nama.trim() || !sekolah || !divisi || !email.trim() || !password) {
+    setAuthAlert("Semua kolom wajib diisi (termasuk Asal Sekolah dan Divisi).");
     return;
   }
   if (password !== confirmPw) {
@@ -310,10 +317,11 @@ document.getElementById("form-register")?.addEventListener("submit", async (e) =
   btn.disabled = true;
   btn.textContent = "Mendaftarkan...";
   try {
-    await registerMember({ nama, sekolah, email, password });
+    await registerMember({ nama, sekolah, divisi, email, password });
     showToast("Pendaftaran berhasil! Selamat datang di ROSKO.", "success");
     e.target.reset();
     registerSchoolField.reset();
+    registerDivisiField.reset();
   } catch (err) {
     console.error("[ROSKO] Error pendaftaran:", err);
     showScreen("auth");
@@ -356,6 +364,7 @@ document.getElementById("form-complete-profile")?.addEventListener("submit", asy
 
   const nama = document.getElementById("complete-nama").value;
   const sekolah = completeSchoolField.getValue();
+  const divisi = completeDivisiField.getValue();
   const btn = document.getElementById("btn-complete-submit");
 
   if (!sekolah || sekolah.length < 2) {
@@ -364,11 +373,17 @@ document.getElementById("form-complete-profile")?.addEventListener("submit", asy
     alertEl.classList.remove("hidden");
     return;
   }
+  if (!divisi) {
+    alertEl.className = "alert alert-error";
+    alertEl.textContent = "Pilih divisi terlebih dahulu.";
+    alertEl.classList.remove("hidden");
+    return;
+  }
 
   btn.disabled = true;
   btn.textContent = "Menyimpan...";
   try {
-    await completeUserProfile({ nama, sekolah });
+    await completeUserProfile({ nama, sekolah, divisi });
     showToast("Profil berhasil disimpan!", "success");
   } catch (err) {
     alertEl.className = "alert alert-error";
@@ -482,6 +497,7 @@ subscribeAuthState(async (authState) => {
       const nameInput = document.getElementById("complete-nama");
       if (nameInput) nameInput.value = authState.user?.displayName || "";
       completeSchoolField.reset();
+      completeDivisiField.reset();
       showScreen("complete");
       break;
     }
@@ -497,6 +513,7 @@ subscribeAuthState(async (authState) => {
     case "signed-in": {
       const prevRole = state.profile?.role;
       const prevSchool = state.profile?.sekolah;
+      const prevDivisi = state.profile?.divisi;
       state.user = authState.user;
       state.profile = authState.profile;
 
@@ -518,8 +535,11 @@ subscribeAuthState(async (authState) => {
           );
         }
         await selectTab(getDefaultTab(state.profile.role));
-      } else if (prevSchool !== state.profile.sekolah && state.activeTab === "absen") {
-        // Setelah anggota baru selesai isi Asal Sekolah, langsung masuk tampilan Presensi
+      } else if (
+        (prevSchool !== state.profile.sekolah || prevDivisi !== state.profile.divisi) &&
+        state.activeTab === "absen"
+      ) {
+        // Setelah anggota selesai isi Asal Sekolah & Divisi, langsung masuk tampilan Presensi
         await selectTab("absen");
       } else {
         // Perbarui header/sidebar tanpa mengganggu kamera/timer aktif

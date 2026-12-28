@@ -42,13 +42,13 @@ service cloud.firestore {
 
       // Update profil:
       // - Admin boleh mengubah data siapa saja (termasuk ubah role admin <-> anggota)
-      // - Anggota hanya boleh mengubah nama & sekolah miliknya sendiri,
+      // - Anggota hanya boleh mengubah nama, sekolah & divisi miliknya sendiri,
       //   TIDAK BOLEH mengubah role, email, atau status aktif
       allow update: if isAdmin()
         || (
           isSignedIn()
           && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nama', 'sekolah', 'updatedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nama', 'sekolah', 'divisi', 'updatedAt'])
           && request.resource.data.nama is string
           && request.resource.data.nama.size() >= 2
           && request.resource.data.sekolah is string

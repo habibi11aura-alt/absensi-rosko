@@ -123,10 +123,11 @@ export async function listAllUsers() {
   return users.sort((a, b) => (a.nama || "").localeCompare(b.nama || "", "id"));
 }
 
-export async function adminUpdateUser(uid, { nama, sekolah, role, aktif }) {
+export async function adminUpdateUser(uid, { nama, sekolah, divisi, role, aktif }) {
   const payload = { updatedAt: serverTimestamp() };
   if (typeof nama === "string") payload.nama = nama.trim();
   if (typeof sekolah === "string") payload.sekolah = sekolah.trim();
+  if (typeof divisi === "string") payload.divisi = divisi.trim();
   if (role === "admin" || role === "anggota") payload.role = role;
   if (typeof aktif === "boolean") payload.aktif = aktif;
   await updateDoc(doc(db, "users", uid), payload);

@@ -16,7 +16,7 @@ import {
   formatNamaBulan
 } from "./data.js";
 import { updateOwnProfile, logoutUser, translateAuthError } from "./auth.js";
-import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript, bindSchoolField } from "./ui.js";
+import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript, bindSchoolField, bindDivisiField } from "./ui.js";
 
 // Penyimpan resource kamera/scanner & listener real-time agar bersih saat pindah halaman
 let activeCameraStream = null;
@@ -189,23 +189,25 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
   const greeting = WELCOME_GREETING;
   const needsSchool =
     !profile.sekolah || profile.sekolah.trim().toLowerCase() === "belum diisi";
+  const needsDivisi =
+    !profile.divisi || profile.divisi.trim().toLowerCase() === "belum diisi";
 
-  // Jika anggota baru masuk via Google dan belum isi Asal Sekolah, minta 1 kolom cepat dulu
-  if (needsSchool) {
+  // Jika anggota baru masuk via Google atau belum melengkapi Sekolah & Divisi, minta lengkapi sekali dulu
+  if (needsSchool || needsDivisi) {
     container.innerHTML = `
       <div class="presensi-wrap">
         <div class="presensi-greeting">
           <div>
             <h1 class="presensi-hello">Halo, ${firstName}</h1>
-            <p class="presensi-sub">${greeting} Lengkapi asal sekolahmu dulu sebelum presensi.</p>
+            <p class="presensi-sub">${greeting} Lengkapi data sekolah dan divisi dulu sebelum presensi.</p>
           </div>
           <div class="avatar-ring">${escapeHtml(initials)}</div>
         </div>
 
         <form id="form-quick-school" class="card card-accent-left" novalidate>
-          <h2 class="card-title">Lengkapi Data Sekolah</h2>
+          <h2 class="card-title">Lengkapi Data Anggota</h2>
           <p class="card-desc" style="margin-bottom: 16px;">
-            Cukup diisi sekali agar nama dan sekolahmu muncul rapi di rekap absensi ROSKO.
+            Cukup diisi sekali agar nama, sekolah, dan divisimu muncul rapi di rekap absensi ROSKO.
           </p>
           <div id="quick-school-alert" class="alert alert-error hidden" role="alert"></div>
           <div class="form-group">
@@ -229,6 +231,12 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
               </div>
             </div>
           </div>
+          <div class="form-group">
+            <label for="quick-divisi-select">Divisi</label>
+            <div class="input-wrap">
+              <select id="quick-divisi-select" class="form-select" required></select>
+            </div>
+          </div>
           <button type="submit" id="btn-quick-school" class="btn btn-primary btn-block">
             Simpan &amp; Lanjut Presensi
           </button>
@@ -240,13 +248,18 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
       selectId: "quick-sekolah-select",
       customWrapId: "quick-sekolah-custom-wrap",
       customInputId: "quick-sekolah-custom",
-      initialValue: ""
+      initialValue: needsSchool ? "" : profile.sekolah
+    });
+    const quickDivisiField = bindDivisiField({
+      selectId: "quick-divisi-select",
+      initialValue: needsDivisi ? "" : profile.divisi
     });
 
     document.getElementById("form-quick-school")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const nama = document.getElementById("quick-nama").value.trim();
       const sekolah = quickSchoolField.getValue();
+      const divisi = quickDivisiField.getValue();
       const btn = document.getElementById("btn-quick-school");
       const alertEl = document.getElementById("quick-school-alert");
 
@@ -267,18 +280,23 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
         showErr("Pilih atau ketik asal sekolah terlebih dahulu.");
         return;
       }
+      if (!divisi) {
+        showErr("Pilih divisi terlebih dahulu.");
+        return;
+      }
 
       btn.disabled = true;
       btn.textContent = "Menyimpan...";
       try {
-        await updateOwnProfile({ nama, sekolah });
+        await updateOwnProfile({ nama, sekolah, divisi });
         profile.nama = nama;
         profile.sekolah = sekolah;
-        showToast("Data sekolah tersimpan!", "success");
+        profile.divisi = divisi;
+        showToast("Data profil tersimpan!", "success");
         // Langsung lanjut ke halaman Presensi tanpa menunggu polling onSnapshot
         await renderPresensiView(container, profile, pendingQr, onClearPendingQr);
       } catch (err) {
-        console.error("[ROSKO] Error simpan sekolah:", err);
+        console.error("[ROSKO] Error simpan profil:", err);
         showErr(translateAuthError(err));
         btn.disabled = false;
         btn.textContent = "Simpan & Lanjut Presensi";
@@ -1083,7 +1101,11 @@ export async function renderProfilView(container, profile) {
       <div class="profile-hero-card">
         <div class="avatar-ring avatar-ring-lg">${escapeHtml(initials)}</div>
         <h2 class="profile-name">${escapeHtml(profile.nama)}</h2>
-        <p class="profile-school">${escapeHtml(profile.sekolah)}</p>
+        <p class="profile-school">${escapeHtml(profile.sekolah)}${
+          profile.divisi && profile.divisi !== "Belum diisi"
+            ? ` • ${escapeHtml(profile.divisi)}`
+            : ""
+        }</p>
         <span class="role-badge ${isAdmin ? "role-admin" : "role-anggota"}">
           ${isAdmin ? "Admin ROSKO" : "Anggota ROSKO"}
         </span>
@@ -1110,6 +1132,12 @@ export async function renderProfilView(container, profile) {
                 placeholder="Ketik nama sekolah (contoh: SMA ... Semarang)"
               />
             </div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="prof-divisi-select">Divisi</label>
+          <div class="input-wrap">
+            <select id="prof-divisi-select" class="form-select" required></select>
           </div>
         </div>
         <div class="form-group">
@@ -1151,20 +1179,29 @@ export async function renderProfilView(container, profile) {
     customInputId: "prof-sekolah-custom",
     initialValue: profile.sekolah
   });
+  const profDivisiField = bindDivisiField({
+    selectId: "prof-divisi-select",
+    initialValue: profile.divisi
+  });
 
   document.getElementById("form-edit-profile")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const nama = document.getElementById("prof-nama").value;
     const sekolah = profSchoolField.getValue();
+    const divisi = profDivisiField.getValue();
     const btn = document.getElementById("btn-save-profile");
     if (sekolah.length < 2) {
       showToast("Pilih atau ketik asal sekolah terlebih dahulu.", "error");
       return;
     }
+    if (!divisi) {
+      showToast("Pilih divisi terlebih dahulu.", "error");
+      return;
+    }
     btn.disabled = true;
     btn.textContent = "Menyimpan...";
     try {
-      await updateOwnProfile({ nama, sekolah });
+      await updateOwnProfile({ nama, sekolah, divisi });
       showToast("Data diri berhasil disimpan!", "success");
     } catch (err) {
       showToast(translateAuthError(err), "error");
