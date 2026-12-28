@@ -4,6 +4,7 @@ import {
   listAllMeetings,
   createMeeting,
   updateMeetingStatus,
+  reopenMeeting,
   deleteMeetingAndData,
   createMeetingToken,
   listAttendanceByMeeting,
@@ -15,14 +16,18 @@ import {
   formatTanggalKolom,
   formatNamaBulan,
   formatWaktuTimestamp,
+  isMeetingEffectivelyClosed,
+  getAutoCloseMillis,
+  formatAutoCloseLabel,
   getCurrentMonthKey,
   getTodayIsoDate
 } from "./data.js";
 import { translateAuthError } from "./auth.js";
 import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageModal, loadExternalScript, bindSchoolField } from "./ui.js";
 
-// Penyimpan timer QR 60 detik, listener kehadiran live, & pilihan pertemuan terakhir admin
+// Penyimpan timer QR, timer tutup otomatis, listener kehadiran live, & pilihan pertemuan terakhir admin
 let qrCountdownTimer = null;
+let adminAutoCloseTimeout = null;
 let activeAttendanceUnsub = null;
 let selectedMeetingId = null;
 
@@ -30,6 +35,10 @@ export function cleanupAdminTimers() {
   if (qrCountdownTimer) {
     clearInterval(qrCountdownTimer);
     qrCountdownTimer = null;
+  }
+  if (adminAutoCloseTimeout) {
+    clearTimeout(adminAutoCloseTimeout);
+    adminAutoCloseTimeout = null;
   }
   if (activeAttendanceUnsub) {
     activeAttendanceUnsub();
@@ -67,7 +76,7 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
 
   // Pilih pertemuan yang aktif atau terbaru
   if (!selectedMeetingId || !meetings.some((m) => m.id === selectedMeetingId)) {
-    const openFirst = meetings.find((m) => m.status === "open");
+    const openFirst = meetings.find((m) => !isMeetingEffectivelyClosed(m));
     selectedMeetingId = openFirst ? openFirst.id : meetings[0]?.id || null;
   }
 
@@ -138,7 +147,26 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
       return;
     }
 
-    const isClosed = meeting.status === "closed";
+    if (adminAutoCloseTimeout) {
+      clearTimeout(adminAutoCloseTimeout);
+      adminAutoCloseTimeout = null;
+    }
+
+    const isClosed = isMeetingEffectivelyClosed(meeting);
+    const isAutoExpired = meeting.status !== "closed" && isClosed;
+    const autoCloseLabel = formatAutoCloseLabel(meeting);
+
+    // Jika pertemuan punya batas waktu tutup otomatis di masa depan, jadwalkan update otomatis tepat saat habis
+    if (!isClosed) {
+      const closeMs = getAutoCloseMillis(meeting);
+      if (closeMs && closeMs > Date.now()) {
+        const delay = Math.min(closeMs - Date.now() + 500, 2147483000);
+        adminAutoCloseTimeout = setTimeout(() => {
+          showToast(`Waktu absensi "${meeting.judul}" habis — pertemuan otomatis ditutup.`, "info");
+          renderBody();
+        }, delay);
+      }
+    }
 
     // Hitung ringkasan H / I / S / A
     let countH = 0;
@@ -180,7 +208,7 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
       .map(
         (m) =>
           `<option value="${m.id}" ${m.id === meeting.id ? "selected" : ""}>${escapeHtml(m.judul)}${
-            m.status === "closed" ? " (Tutup)" : ""
+            isMeetingEffectivelyClosed(m) ? " (Tutup)" : ""
           }</option>`
       )
       .join("");
@@ -309,7 +337,15 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
 
           <div class="meeting-action-bar">
             <span class="meeting-status-pill ${isClosed ? "ms-closed" : "ms-open"}">
-              ${isClosed ? "Ditutup" : "Aktif"}
+              ${
+                isClosed
+                  ? isAutoExpired
+                    ? `Ditutup otomatis (${escapeHtml(autoCloseLabel)})`
+                    : "Ditutup"
+                  : autoCloseLabel
+                  ? `Aktif • Tutup ${escapeHtml(autoCloseLabel)}`
+                  : "Aktif"
+              }
             </span>
             <div class="meeting-action-btns">
               <button type="button" id="btn-new-meeting" class="btn btn-secondary btn-xs">+ Baru</button>
@@ -491,25 +527,30 @@ export async function renderAdminPertemuanView(container, profile, onSwitchTab) 
 
     // Event: Tutup / Buka kembali pertemuan
     document.getElementById("btn-toggle-meeting-status")?.addEventListener("click", async () => {
-      const nextStatus = isClosed ? "open" : "closed";
-      const confirmMsg = isClosed
-        ? `Buka kembali pertemuan "${meeting.judul}" agar anggota bisa absen lagi?`
-        : `Tutup pertemuan "${meeting.judul}"? Anggota yang belum hadir akan dihitung Alpa (A) dan QR tidak lagi berlaku.`;
-      if (!window.confirm(confirmMsg)) return;
-
-      try {
-        await updateMeetingStatus(meeting.id, nextStatus);
-        meeting.status = nextStatus;
-        showToast(
-          nextStatus === "closed"
-            ? "Pertemuan ditutup. Anggota yang belum hadir otomatis terhitung Alpa."
-            : "Pertemuan dibuka kembali.",
-          "success"
+      if (!isClosed) {
+        const ok = window.confirm(
+          `Tutup pertemuan "${meeting.judul}" sekarang? Anggota yang belum hadir akan dihitung Alpa (A) dan QR tidak lagi berlaku.`
         );
-        await renderBody();
-      } catch (err) {
-        showToast(translateAuthError(err), "error");
+        if (!ok) return;
+        try {
+          await updateMeetingStatus(meeting.id, "closed");
+          meeting.status = "closed";
+          showToast(
+            "Pertemuan ditutup. Anggota yang belum hadir otomatis terhitung Alpa.",
+            "success"
+          );
+          await renderBody();
+        } catch (err) {
+          showToast(translateAuthError(err), "error");
+        }
+        return;
       }
+
+      // Buka Lagi (dengan opsi durasi tutup otomatis baru atau buka manual)
+      openReopenMeetingModal(meeting, async () => {
+        meetings = await listAllMeetings();
+        await renderBody();
+      });
     });
 
     // Event: Hapus pertemuan beserta data absensinya
@@ -682,10 +723,19 @@ function openCreateMeetingModal(adminUid, onCreated) {
           </div>
         </div>
         <div class="form-group">
-          <label for="m-waktu">Jam / Waktu</label>
+          <label for="m-waktu">Jam Mulai</label>
           <div class="input-wrap">
             <input id="m-waktu" type="text" value="08.00 WIB" placeholder="Contoh: 08.00 WIB" />
           </div>
+        </div>
+        <div class="form-group">
+          <label for="m-jam-tutup">Jam Tutup Otomatis (Opsional)</label>
+          <div class="input-wrap">
+            <input id="m-jam-tutup" type="time" />
+          </div>
+          <p class="card-desc" style="font-size: 0.78rem; margin-top: 4px;">
+            Isi jam batas absen (misal 09:30) agar otomatis tertutup sendiri. Kosongkan jika ingin ditutup manual.
+          </p>
         </div>
         <div class="form-group">
           <label for="m-lokasi">Lokasi</label>
@@ -705,6 +755,7 @@ function openCreateMeetingModal(adminUid, onCreated) {
     const judul = document.getElementById("m-judul").value;
     const tanggal = document.getElementById("m-tanggal").value;
     const waktu = document.getElementById("m-waktu").value;
+    const jamTutup = document.getElementById("m-jam-tutup").value;
     const lokasi = document.getElementById("m-lokasi").value;
     const btn = document.getElementById("btn-submit-meeting");
 
@@ -721,15 +772,71 @@ function openCreateMeetingModal(adminUid, onCreated) {
         tanggal,
         waktu,
         lokasi,
+        jamTutup,
         createdBy: adminUid
       });
       closeModal();
-      showToast("Pertemuan baru berhasil dibuka!", "success");
+      showToast(
+        jamTutup
+          ? `Pertemuan dibuka! Akan otomatis tutup pukul ${jamTutup} WIB.`
+          : "Pertemuan baru berhasil dibuka!",
+        "success"
+      );
       await onCreated(newId);
     } catch (err) {
       showToast(translateAuthError(err), "error");
       btn.disabled = false;
       btn.textContent = "Simpan & Buka Pertemuan";
+    }
+  });
+}
+
+function openReopenMeetingModal(meeting, onReopened) {
+  openModal({
+    title: `Buka Lagi — ${meeting.judul}`,
+    bodyHtml: `
+      <p class="card-desc" style="margin-bottom: 14px;">
+        Pilih berapa lama pertemuan ini ingin dibuka kembali (misalnya untuk anggota yang terkendala HP atau belum sempat absen):
+      </p>
+      <form id="form-reopen-meeting" novalidate>
+        <div class="form-group">
+          <label for="reopen-mode">Batas Waktu Tutup Otomatis</label>
+          <div class="input-wrap">
+            <select id="reopen-mode" class="form-select">
+              <option value="15">Perpanjang 15 menit (lalu tutup otomatis)</option>
+              <option value="30" selected>Perpanjang 30 menit (lalu tutup otomatis)</option>
+              <option value="60">Perpanjang 60 menit (lalu tutup otomatis)</option>
+              <option value="0">Buka Manual (tutup sendiri nanti)</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" id="btn-reopen-submit" class="btn btn-primary btn-block">
+          Buka Kembali Pertemuan
+        </button>
+      </form>
+    `
+  });
+
+  document.getElementById("form-reopen-meeting")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const minutes = Number(document.getElementById("reopen-mode").value) || 0;
+    const btn = document.getElementById("btn-reopen-submit");
+    btn.disabled = true;
+    btn.textContent = "Membuka...";
+    try {
+      await reopenMeeting(meeting.id, { extraMinutes: minutes });
+      closeModal();
+      showToast(
+        minutes > 0
+          ? `Pertemuan dibuka kembali selama ${minutes} menit!`
+          : "Pertemuan dibuka kembali secara manual!",
+        "success"
+      );
+      await onReopened();
+    } catch (err) {
+      showToast(translateAuthError(err), "error");
+      btn.disabled = false;
+      btn.textContent = "Buka Kembali Pertemuan";
     }
   });
 }
@@ -806,7 +913,7 @@ export async function renderAdminQrView(container, profile, onSwitchTab) {
     return;
   }
 
-  const openMeetings = meetings.filter((m) => m.status === "open");
+  const openMeetings = meetings.filter((m) => !isMeetingEffectivelyClosed(m));
   if (openMeetings.length === 0) {
     container.innerHTML = `
       <div class="admin-wrap">
@@ -1400,11 +1507,8 @@ export async function renderAdminRekapView(container) {
 
       const cells = monthMeetings.map((m) => {
         const rec = attMap.get(`${m.id}_${member.uid}`);
-        let status = rec?.status || (m.status === "closed" ? "A" : "A");
-        // Untuk pertemuan yang masih buka dan belum absen, tampilkan "-" di layar & rekap
-        if (!rec && m.status === "open") {
-          status = "-";
-        }
+        const closed = isMeetingEffectivelyClosed(m);
+        let status = rec?.status || (closed ? "A" : "-");
         if (status === "H") countH++;
         else if (status === "I") countI++;
         else if (status === "S") countS++;
@@ -2014,7 +2118,7 @@ async function exportRekapToExcel({
         ms.meeting.judul,
         ms.meeting.waktu || "-",
         ms.meeting.lokasi || "-",
-        ms.meeting.status === "closed" ? "Ditutup" : "Aktif",
+        isMeetingEffectivelyClosed(ms.meeting) ? "Ditutup" : "Aktif",
         ms.h,
         ms.i,
         ms.s,

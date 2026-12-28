@@ -79,6 +79,41 @@ export function formatWaktuTimestamp(ts) {
   return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
 }
 
+/**
+ * Mengecek apakah pertemuan sudah tertutup (baik ditutup manual oleh Admin
+ * maupun sudah melewati batas waktu autoCloseAt).
+ */
+export function isMeetingEffectivelyClosed(meeting) {
+  if (!meeting) return true;
+  if (meeting.status === "closed") return true;
+  if (meeting.autoCloseAt) {
+    const ms =
+      typeof meeting.autoCloseAt.toMillis === "function"
+        ? meeting.autoCloseAt.toMillis()
+        : new Date(meeting.autoCloseAt).getTime();
+    if (!Number.isNaN(ms) && Date.now() >= ms) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getAutoCloseMillis(meeting) {
+  if (!meeting?.autoCloseAt) return null;
+  const ms =
+    typeof meeting.autoCloseAt.toMillis === "function"
+      ? meeting.autoCloseAt.toMillis()
+      : new Date(meeting.autoCloseAt).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+export function formatAutoCloseLabel(meeting) {
+  const ms = getAutoCloseMillis(meeting);
+  if (!ms) return "";
+  const d = new Date(ms);
+  return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
+}
+
 // =====================================================================
 // USERS (KHUSUS ADMIN)
 // =====================================================================
@@ -119,12 +154,30 @@ export async function getMeetingById(meetingId) {
   return { id: snap.id, ...snap.data() };
 }
 
-export async function createMeeting({ judul, tanggal, waktu, lokasi, createdBy }) {
+export async function createMeeting({
+  judul,
+  tanggal,
+  waktu,
+  lokasi,
+  jamTutup = "",
+  createdBy
+}) {
   const cleanJudul = judul.trim();
   const cleanLokasi = lokasi.trim();
   const cleanWaktu = waktu.trim();
   if (cleanJudul.length < 2) throw new Error("Judul pertemuan minimal 2 karakter.");
   if (!tanggal) throw new Error("Tanggal pertemuan wajib diisi.");
+
+  let autoCloseAt = null;
+  const cleanJamTutup = String(jamTutup || "").trim();
+  if (cleanJamTutup) {
+    const [y, m, d] = tanggal.split("-").map(Number);
+    const [hh, mm] = cleanJamTutup.split(":").map(Number);
+    if (y && m && d && !Number.isNaN(hh) && !Number.isNaN(mm)) {
+      const closeDate = new Date(y, m - 1, d, hh, mm, 0, 0);
+      autoCloseAt = Timestamp.fromDate(closeDate);
+    }
+  }
 
   const monthKey = tanggal.slice(0, 7);
   const ref = await addDoc(collection(db, "meetings"), {
@@ -134,6 +187,8 @@ export async function createMeeting({ judul, tanggal, waktu, lokasi, createdBy }
     waktu: cleanWaktu || "08.00 WIB",
     lokasi: cleanLokasi || "ROSKO",
     status: "open",
+    jamTutup: cleanJamTutup,
+    autoCloseAt,
     createdBy,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
@@ -144,6 +199,36 @@ export async function createMeeting({ judul, tanggal, waktu, lokasi, createdBy }
 export async function updateMeetingStatus(meetingId, status) {
   await updateDoc(doc(db, "meetings", meetingId), {
     status,
+    updatedAt: serverTimestamp()
+  });
+}
+
+/**
+ * Membuka kembali pertemuan (misal untuk anggota yang tadi terkendala HP / belum sempat absen),
+ * baik secara manual (tanpa batas waktu) maupun dengan batas tutup otomatis baru.
+ */
+export async function reopenMeeting(meetingId, { extraMinutes = 0, jamTutup = "", tanggal = "" } = {}) {
+  let autoCloseAt = null;
+  let cleanJamTutup = "";
+
+  if (extraMinutes > 0) {
+    const target = new Date(Date.now() + extraMinutes * 60 * 1000);
+    autoCloseAt = Timestamp.fromDate(target);
+    cleanJamTutup = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
+  } else if (jamTutup && tanggal) {
+    const [y, m, d] = tanggal.split("-").map(Number);
+    const [hh, mm] = jamTutup.split(":").map(Number);
+    if (y && m && d && !Number.isNaN(hh) && !Number.isNaN(mm)) {
+      const closeDate = new Date(y, m - 1, d, hh, mm, 0, 0);
+      autoCloseAt = Timestamp.fromDate(closeDate);
+      cleanJamTutup = jamTutup;
+    }
+  }
+
+  await updateDoc(doc(db, "meetings", meetingId), {
+    status: "open",
+    autoCloseAt,
+    jamTutup: cleanJamTutup,
     updatedAt: serverTimestamp()
   });
 }

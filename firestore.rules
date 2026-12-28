@@ -107,6 +107,11 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId))
           && get(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId)).data.status == 'open'
           && (
+            !('autoCloseAt' in get(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId)).data)
+            || get(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId)).data.autoCloseAt == null
+            || get(/databases/$(database)/documents/meetings/$(request.resource.data.meetingId)).data.autoCloseAt > request.time
+          )
+          && (
             (
               request.resource.data.status == 'H'
               && request.resource.data.scannedToken is string

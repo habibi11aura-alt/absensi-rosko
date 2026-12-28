@@ -9,6 +9,9 @@ import {
   formatTanggalLengkap,
   formatTanggalPendek,
   formatWaktuTimestamp,
+  isMeetingEffectivelyClosed,
+  getAutoCloseMillis,
+  formatAutoCloseLabel,
   getCurrentMonthKey,
   formatNamaBulan
 } from "./data.js";
@@ -19,8 +22,13 @@ import { escapeHtml, getInitials, showToast, openModal, closeModal, openImageMod
 let activeCameraStream = null;
 let activeQrScanner = null;
 let activeOpenMeetingsUnsub = null;
+let activeAutoCloseTimeout = null;
 
 export async function cleanupAnggotaMedia() {
+  if (activeAutoCloseTimeout) {
+    clearTimeout(activeAutoCloseTimeout);
+    activeAutoCloseTimeout = null;
+  }
   if (activeOpenMeetingsUnsub) {
     activeOpenMeetingsUnsub();
     activeOpenMeetingsUnsub = null;
@@ -139,7 +147,7 @@ function computeMonthlySummary(meetings, myRecords) {
     if (rec?.status === "H") hadir++;
     else if (rec?.status === "I") izin++;
     else if (rec?.status === "S") sakit++;
-    else if (rec?.status === "A" || m.status === "closed") alpa++;
+    else if (rec?.status === "A" || isMeetingEffectivelyClosed(m)) alpa++;
     else sisa++;
   }
 
@@ -323,14 +331,14 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
       scannedMeeting = found;
       scannedToken = pendingQr.token;
       existingRecord = await getMyMeetingAttendance(found.id, profile.uid);
-      if (found.status !== "open" && !existingRecord) {
-        qrErrorMsg = "Pertemuan ini sudah ditutup oleh admin.";
+      if (isMeetingEffectivelyClosed(found) && !existingRecord) {
+        qrErrorMsg = "Waktu absensi pertemuan ini sudah berakhir / ditutup.";
       }
     }
   }
 
-  // Pertemuan terbuka terbaru (untuk info jika belum scan QR)
-  const openMeeting = meetings.find((m) => m.status === "open") || null;
+  // Pertemuan terbuka terbaru (belum ditutup manual maupun otomatis)
+  const openMeeting = meetings.find((m) => !isMeetingEffectivelyClosed(m)) || null;
 
   // Jika belum scan QR tapi sudah pernah absen di pertemuan terbuka hari ini, langsung tampilkan status selesai
   if (!scannedMeeting && openMeeting) {
@@ -345,8 +353,9 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
     await stopCamerasOnly();
 
     const activeMeeting = scannedMeeting || openMeeting;
+    const activeClosed = activeMeeting ? isMeetingEffectivelyClosed(activeMeeting) : true;
     const isQrReady = Boolean(
-      scannedMeeting && scannedToken && scannedMeeting.status === "open" && !existingRecord
+      scannedMeeting && scannedToken && !isMeetingEffectivelyClosed(scannedMeeting) && !existingRecord
     );
 
     const subText = existingRecord
@@ -357,6 +366,7 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
 
     let meetingCardHtml = "";
     if (activeMeeting) {
+      const autoCloseLabel = formatAutoCloseLabel(activeMeeting);
       meetingCardHtml = `
         <div class="meeting-hero-card">
           <div class="meeting-hero-title">
@@ -369,7 +379,9 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
             </svg>
-            <span>${escapeHtml(formatTanggalLengkap(activeMeeting.tanggal))} • ${escapeHtml(activeMeeting.waktu || "08.00 WIB")}</span>
+            <span>${escapeHtml(formatTanggalLengkap(activeMeeting.tanggal))} • ${escapeHtml(activeMeeting.waktu || "08.00 WIB")}${
+              autoCloseLabel ? ` (Batas ${escapeHtml(autoCloseLabel)})` : ""
+            }</span>
           </div>
           <div class="meeting-meta-line">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -381,9 +393,9 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
           ? `<div class="qr-status-pill pill-ok">✓ Sudah tercatat (${existingRecord.status === "H" ? "Hadir" : existingRecord.status === "I" ? "Izin" : existingRecord.status === "S" ? "Sakit" : "Alpa"})</div>`
           : isQrReady
             ? `<div class="qr-status-pill pill-ok">✓ QR berhasil dipindai</div>`
-            : activeMeeting.status === "open"
+            : !activeClosed
               ? `<div class="qr-status-pill pill-wait">Menunggu scan QR pertemuan</div>`
-              : `<div class="qr-status-pill pill-closed">Pertemuan sudah ditutup</div>`
+              : `<div class="qr-status-pill pill-closed">Waktu absensi sudah berakhir / ditutup</div>`
         }
         </div>
       `;
@@ -830,7 +842,9 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
 
     scannedMeeting = found;
     scannedToken = parsed.token;
-    qrErrorMsg = found.status !== "open" ? "Pertemuan ini sudah ditutup." : "";
+    qrErrorMsg = isMeetingEffectivelyClosed(found)
+      ? "Waktu absensi pertemuan ini sudah berakhir / ditutup."
+      : "";
     existingRecord = await getMyMeetingAttendance(found.id, profile.uid);
     showToast("QR berhasil dipindai!", "success");
     await renderState();
@@ -933,19 +947,32 @@ export async function renderPresensiView(container, profile, pendingQr, onClearP
 
   await renderState();
 
+  // Jika pertemuan aktif memiliki batas waktu tutup otomatis, jadwalkan refresh otomatis tepat saat waktunya habis
+  const closeMs = getAutoCloseMillis(scannedMeeting || openMeeting);
+  if (closeMs && closeMs > Date.now() && !existingRecord) {
+    const delay = Math.min(closeMs - Date.now() + 500, 2147483000);
+    activeAutoCloseTimeout = setTimeout(() => {
+      renderPresensiView(container, profile, pendingQr, onClearPendingQr);
+    }, delay);
+  }
+
   // Pantau pertemuan terbuka secara real-time:
-  // Jika admin baru saja membuat atau menutup pertemuan, layar anggota otomatis muncul tanpa refresh
-  let currentOpenId = openMeeting?.id || null;
+  // Jika admin baru saja membuat, menutup, atau membuka ulang pertemuan, layar anggota otomatis ikut berubah
+  let currentOpenSignature = openMeeting
+    ? `${openMeeting.id}_${getAutoCloseMillis(openMeeting) || 0}`
+    : null;
   let firstOpenEvent = true;
   activeOpenMeetingsUnsub = subscribeOpenMeetings((openList) => {
-    const newestOpenId = openList[0]?.id || null;
+    const activeOnly = openList.filter((m) => !isMeetingEffectivelyClosed(m));
+    const newest = activeOnly[0] || null;
+    const newestSig = newest ? `${newest.id}_${getAutoCloseMillis(newest) || 0}` : null;
     if (firstOpenEvent) {
       firstOpenEvent = false;
-      currentOpenId = newestOpenId;
+      currentOpenSignature = newestSig;
       return;
     }
-    if (newestOpenId !== currentOpenId) {
-      currentOpenId = newestOpenId;
+    if (newestSig !== currentOpenSignature) {
+      currentOpenSignature = newestSig;
       // Jangan ganggu jika kamera selfie/QR sedang aktif
       if (!activeCameraStream && !activeQrScanner) {
         renderPresensiView(container, profile, pendingQr, onClearPendingQr);
@@ -979,7 +1006,7 @@ export async function renderRiwayatView(container, profile) {
     const rowsHtml = meetings
       .map((m) => {
         const rec = recordMap.get(m.id);
-        let status = rec?.status || (m.status === "closed" ? "A" : null);
+        let status = rec?.status || (isMeetingEffectivelyClosed(m) ? "A" : null);
         if (!status) return ""; // Pertemuan masih buka dan belum absen
 
         const mapBadge = {
